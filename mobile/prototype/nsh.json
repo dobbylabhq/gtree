@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "build": 1,
   "appearance": "system",
+  "icon": { "ios": "assets/icon-ios.png" },
   "schemes": ["gtree"],
   "theme": "theme.json",
   "capabilities": {
