@@ -102,6 +102,8 @@ pub struct Settings {
     pub remote_device_legacy: fn(Option<u64>) -> String,
     /// 设备行上的按钮:电脑这边停掉给它的推送(手机上之后显示「关」)
     pub remote_device_push_stop: &'static str,
+    /// 设备行里的开关:这台手机能不能在电脑上新开任务(B19 第 5 步)
+    pub remote_device_task: &'static str,
     /// 推送通知的标题:某个 worktree 在等你授权 / 在问你 / 有委派等你批准
     pub push_title_permission: fn(&str) -> String,
     pub push_title_question: fn(&str) -> String,
@@ -250,6 +252,7 @@ pub const EN: Settings = Settings {
         Some(n) => format!("Older version — {n} days left, then it must be re-paired"),
     },
     remote_device_push_stop: "Stop push",
+    remote_device_task: "Can start new tasks from this phone",
     push_title_permission: |w| format!("{w} needs your approval"),
     push_title_question: |w| format!("{w} has a question"),
     push_title_delegate: "A delegation needs your approval",
@@ -398,6 +401,7 @@ pub const JA: Settings = Settings {
         Some(n) => format!("旧バージョン · あと {n} 日。その後はペアリングし直す必要があります"),
     },
     remote_device_push_stop: "プッシュを停止",
+    remote_device_task: "このスマホから新しいタスクを開始できる",
     push_title_permission: |w| format!("{w} が承認を待っています"),
     push_title_question: |w| format!("{w} から質問があります"),
     push_title_delegate: "委任の承認待ちがあります",
@@ -544,6 +548,7 @@ pub const ZH: Settings = Settings {
         Some(n) => format!("旧版 · 还剩 {n} 天,之后要重新配对"),
     },
     remote_device_push_stop: "停掉推送",
+    remote_device_task: "能从这台手机新开任务",
     push_title_permission: |w| format!("{w} 在等你授权"),
     push_title_question: |w| format!("{w} 在问你"),
     push_title_delegate: "有委派等你批准",

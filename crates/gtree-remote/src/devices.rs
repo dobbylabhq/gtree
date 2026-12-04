@@ -43,6 +43,8 @@ pub struct Device {
     pub push: Option<crate::push::Subscription>,
     /// 绑定的公钥(B13 第 5 步)。None = 旧版手机(没签名),下次带签名来时绑定
     pub key: Option<[u8; 32]>,
+    /// 电脑上关掉了「能从这台手机新开任务」(B19 第 5 步;默认能,存盘时只记关掉的)
+    pub no_task: bool,
 }
 
 impl Device {
@@ -248,6 +250,7 @@ impl Devices {
                 // 读盘时照样校验(文件可能被改过):不合规的订阅当没有
                 push: d.get("push").filter(|p| !p.is_null()).and_then(|p| crate::push::Subscription::parse(p).ok()),
                 key: d["key"].as_str().and_then(|k| hex::decode(k).ok()).and_then(|k| k.try_into().ok()),
+                no_task: d["no_task"].as_bool().unwrap_or(false),
             };
             // 用过的时间都是当时的「现在」:一起算进见过的最大时间(老文件没有 clock_max 时也有个底)
             g.clock_max = g.clock_max.max(dev.last_used).max(dev.allowed_at);
@@ -270,6 +273,9 @@ impl Devices {
                 }
                 if let Some(k) = &d.key {
                     v["key"] = hex::encode(k).into();
+                }
+                if d.no_task {
+                    v["no_task"] = true.into();
                 }
                 v
             })
@@ -395,7 +401,7 @@ impl Devices {
         g.pending.retain(|p| p.info.id != id);
         g.denied.retain(|(d, _)| d != id);
         if !g.allowed.iter().any(|d| d.id == id) {
-            g.allowed.push(Device { id: id.to_string(), name: sanitize_name(name), allowed_at: now, last_used: now, last_via: via.to_string(), push: None, key });
+            g.allowed.push(Device { id: id.to_string(), name: sanitize_name(name), allowed_at: now, last_used: now, last_via: via.to_string(), push: None, key, no_task: false });
         }
         g.saved_at = now;
         self.save(&g);
@@ -464,6 +470,21 @@ impl Devices {
         let Some(d) = g.allowed.iter_mut().find(|d| d.id == id) else { return };
         if d.push.as_ref().is_some_and(|p| p.endpoint == endpoint) {
             d.push = None;
+            self.save(&g);
+        }
+    }
+
+    /// 这台手机能不能新开任务(没这台设备 = 不能)。
+    pub fn can_task(&self, id: &str) -> bool {
+        self.inner.lock().unwrap().allowed.iter().any(|d| d.id == id && !d.no_task)
+    }
+
+    /// 电脑设置里开 / 关「能从这台手机新开任务」。
+    pub fn set_can_task(&self, id: &str, on: bool) {
+        let mut g = self.inner.lock().unwrap();
+        let Some(d) = g.allowed.iter_mut().find(|d| d.id == id) else { return };
+        if d.no_task != !on {
+            d.no_task = !on;
             self.save(&g);
         }
     }
@@ -645,6 +666,22 @@ mod tests {
         let v = d.version();
         d.clear();
         assert!(d.version() > v && !d.is_allowed(B) && d.list().is_empty() && d.pending().is_empty());
+    }
+
+    #[test]
+    fn 新开任务_默认能_关掉存盘() {
+        let dir = std::env::temp_dir().join(format!("gtree-remote-task-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = dir.join("remote-devices.json");
+        let d = Devices::open(p.clone());
+        d.allow_at(A, "iPhone", "lan", now());
+        assert!(d.can_task(A));
+        assert!(!d.can_task(B), "没配对的设备不能");
+        d.set_can_task(A, false);
+        assert!(!Devices::open(p.clone()).can_task(A), "关掉的读回来还是关");
+        d.set_can_task(A, true);
+        assert!(Devices::open(p).can_task(A));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

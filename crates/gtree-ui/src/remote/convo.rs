@@ -91,12 +91,42 @@ struct Sess {
 #[derive(Default)]
 pub(super) struct ConvoState {
     sessions: HashMap<String, Sess>,
+    /// 刚开的 Claude Code 标签还没有会话记录(claude 还在启动、SessionStart 还没报):先挂着,每拍再找,
+    /// 找到了照常接上,到点还没有才回 `none`(手机上新开任务后马上进对话页,见 mobile.md 1b)
+    starting: Vec<Starting>,
 }
+
+struct Starting {
+    tab: String,
+    id: u64,
+    cursor: Option<Cursor>,
+    out: mpsc::Sender<Value>,
+    until: Instant,
+}
+
+/// 刚开的标签等会话记录最多等多久(从标签起算)
+const START_WAIT_MS: i64 = 60_000;
 
 impl ConvoState {
     pub fn active(&self) -> bool {
-        !self.sessions.is_empty()
+        !self.sessions.is_empty() || !self.starting.is_empty()
     }
+}
+
+/// 有会话记录了:接上(同一个标签多台手机共用一个读线程)。
+fn join(st: &mut ConvoState, tab: &str, path: PathBuf, sid: String, id: u64, cursor: Option<Cursor>, out: mpsc::Sender<Value>) {
+    let s = st.sessions.entry(tab.to_string()).or_insert_with(|| {
+        let (ctl, rx) = mpsc::channel();
+        let (p, sd) = (path.clone(), sid.clone());
+        let _ = std::thread::Builder::new().name("gtree-convo".into()).spawn(move || reader(p, sd, rx));
+        Sess { ctl, clients: Vec::new(), path: path.clone(), status: Value::Null, status_at: None, since: now_secs() }
+    });
+    let _ = s.ctl.send(Ctl::Join { id, cursor, out: out.clone() });
+    if !s.status.is_null() {
+        let _ = out.send(s.status.clone());
+    }
+    s.clients.push(Client { id, out, uploads: HashMap::new(), images: HashMap::new() });
+    tracing::info!(tab, id, "convo attached");
 }
 
 fn now_secs() -> i64 {
@@ -333,24 +363,22 @@ pub(super) fn handle(view: &mut RootView, st: &mut ConvoState, r: ConvoReq, cx: 
             }
             let _ = reply.send(true);
             let Some((path, sid)) = transcript_of(view, &tab) else {
+                // 刚开的 Claude Code 标签:会话记录还没出来,先挂着等(手机显示「正在启动」)
+                let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+                if let Some(g) = view.running_tabs().find(|g| g.id == tab && g.agent == "claude" && now_ms - g.started_ms < START_WAIT_MS) {
+                    let left = (START_WAIT_MS - (now_ms - g.started_ms)).max(0) as u64;
+                    let _ = out.send(json!({ "t": "starting" }));
+                    st.starting.push(Starting { tab, id, cursor, out, until: Instant::now() + Duration::from_millis(left) });
+                    return;
+                }
                 // 找不到会话记录(没装 hook、标签里不是 Claude Code):手机退到终端入口
                 let _ = out.send(json!({ "t": "none", "reason": "no_transcript" }));
                 return;
             };
-            let s = st.sessions.entry(tab.clone()).or_insert_with(|| {
-                let (ctl, rx) = mpsc::channel();
-                let (p, sd) = (path.clone(), sid.clone());
-                let _ = std::thread::Builder::new().name("gtree-convo".into()).spawn(move || reader(p, sd, rx));
-                Sess { ctl, clients: Vec::new(), path: path.clone(), status: Value::Null, status_at: None, since: now_secs() }
-            });
-            let _ = s.ctl.send(Ctl::Join { id, cursor, out: out.clone() });
-            if !s.status.is_null() {
-                let _ = out.send(s.status.clone());
-            }
-            s.clients.push(Client { id, out, uploads: HashMap::new(), images: HashMap::new() });
-            tracing::info!(tab, id, "convo attached");
+            join(st, &tab, path, sid, id, cursor, out);
         }
         ConvoReq::Detach { tab, id } => {
+            st.starting.retain(|w| !(w.tab == tab && w.id == id));
             if let Some(s) = st.sessions.get_mut(&tab) {
                 s.clients.retain(|c| c.id != id);
                 let _ = s.ctl.send(Ctl::Leave { id });
@@ -427,6 +455,18 @@ pub(super) fn handle(view: &mut RootView, st: &mut ConvoState, r: ConvoReq, cx: 
 /// 每拍:标签关了就结束会话;换了会话记录就让读线程换;状态变了就发。
 pub(super) fn pump(view: &RootView, st: &mut ConvoState, cx: &mut Context<RootView>) {
     let now = Instant::now();
+    // 等会话记录的:标签没了 → exit;记录出来了 → 接上;到点 → none
+    for w in std::mem::take(&mut st.starting) {
+        if !view.running_tabs().any(|g| g.id == w.tab) {
+            let _ = w.out.send(json!({ "t": "exit" }));
+        } else if let Some((path, sid)) = transcript_of(view, &w.tab) {
+            join(st, &w.tab, path, sid, w.id, w.cursor, w.out);
+        } else if now >= w.until {
+            let _ = w.out.send(json!({ "t": "none", "reason": "no_transcript" }));
+        } else {
+            st.starting.push(w);
+        }
+    }
     st.sessions.retain(|tab, s| {
         let Some(t) = view.ai_terminals.values().flat_map(|w| w.tabs.iter()).find(|t| t.id() == tab) else {
             for c in &s.clients {

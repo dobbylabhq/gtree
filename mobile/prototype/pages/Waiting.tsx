@@ -14,8 +14,9 @@ import { Btn, Icon, LineCounts, PageHeader, PathText, StatusDot } from "../ui/ki
 import { Thumb } from "../ui/image-viewer";
 import { imagesOf, openAgentImages, sendPhotos } from "./pictures";
 import { t } from "../i18n";
+import { canStartTask } from "./NewTask";
 
-export function WaitingTab(props: { onVoice: () => void }) {
+export function WaitingTab(props: { onNewTask: () => void }) {
   // 前两张都渲染好(第二张垫在下面):第一张飞走时,下面那张已经画好,不会露出一下空白
   const top = () => waitingQueue().slice(0, 2).reverse();
   const count = () => waitingQueue().length;
@@ -42,16 +43,10 @@ export function WaitingTab(props: { onVoice: () => void }) {
                 : t().home.connectedTo(computerName())
         }
         right={
-          // 派活(语音)这版只在演示里有
-          <If when={!isRemote()}>
-            <Button
-              onPress={props.onVoice}
-              accessibilityLabel={t().home.voiceLabel}
-              testID="voice"
-              class="mr-1 h-10 flex-row items-center gap-1.5 rounded-full bg-secondary px-3.5 active:bg-accent"
-            >
-              <Icon name="mic" size={18} />
-              <Text class="text-sm font-medium text-foreground">{t().home.voiceBtn}</Text>
+          // 新开任务:这里只放一个无底色的 ＋(卡片才是主角),带字的胶囊在「全部」页头
+          <If when={canStartTask()}>
+            <Button onPress={props.onNewTask} accessibilityLabel={t().task.plusLabel} testID="new-task-plus" class="mr-1 size-11 items-center justify-center rounded-full active:bg-muted">
+              <Icon name="plus" size={22} color="muted-foreground" />
             </Button>
           </If>
         }
@@ -61,7 +56,7 @@ export function WaitingTab(props: { onVoice: () => void }) {
           <Text class="text-sm text-muted-foreground">{t().home.loading}</Text>
         </View>
       </If>
-      <If when={!(isRemote() && !agentsLoaded()) && (count() > 0 || pendingAnswer())} else={<If when={!(isRemote() && !agentsLoaded())}><AllClear /></If>}>
+      <If when={!(isRemote() && !agentsLoaded()) && (count() > 0 || pendingAnswer())} else={<If when={!(isRemote() && !agentsLoaded())}><AllClear onNewTask={props.onNewTask} /></If>}>
         <View class="flex-1 px-4 pt-4">
           <View class="relative flex-1">
             <If when={count() === 0}>
@@ -356,7 +351,7 @@ function ConsequenceLine(props: { text: string }) {
   );
 }
 
-function AllClear() {
+function AllClear(props: { onNewTask: () => void }) {
   const m = createMotion({ enter: "zoomIn", duration: 380 });
   return (
     <View class="flex-1 items-center justify-center gap-3 px-10" style={m.style}>
@@ -367,8 +362,12 @@ function AllClear() {
       <Text class="text-center text-sm leading-5 text-muted-foreground">
         {t().home.allClearBody}{handledCount() ? t().home.handledToday(handledCount()) : ""}
       </Text>
-      <View class="mt-4">
+      <View class="mt-4 flex-row gap-2">
         <Btn label={t().home.seeAll} onPress={() => setTab(1)} />
+        {/* 都处理完了:最可能的下一步就是派活,只有这一处用实心主色 */}
+        <If when={canStartTask()}>
+          <Btn testID="new-task-empty" tone="primary" icon="plus" label={t().task.btn} onPress={props.onNewTask} />
+        </If>
       </View>
     </View>
   );

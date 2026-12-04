@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ use gpui_term::Terminal;
 use gtree_core::AgentPhase;
 use gtree_net::look::same_path;
 use gtree_remote::tunnel::{self, Status as TunnelStatus, Tunnel};
-use gtree_remote::{AnswerError, DelegateError, FileContext, Hello, Host, PromptFp, Server, TermConn, TermError, TermOut};
+use gtree_remote::{AnswerError, DelegateError, FileContext, Hello, Host, PromptFp, Server, TaskError, TermConn, TermError, TermOut};
 use serde_json::{json, Value};
 
 use crate::views::root::RootView;
@@ -849,6 +849,8 @@ enum Req {
     DevicePending(gtree_remote::devices::PendingDevice),
     /// 手机上批准 / 拒绝委派卡片(要窗口,在服务循环里单独处理)
     Delegate { id: String, approve: bool, reply: mpsc::Sender<Result<(), DelegateError>> },
+    /// 手机上新开任务(要窗口,同上)
+    Task { path: PathBuf, agent: String, prompt: String, reply: mpsc::Sender<Result<String, TaskError>> },
 }
 
 struct Adapter {
@@ -897,6 +899,14 @@ impl Host for Adapter {
         self.tx.try_send(Req::Delegate { id: id.into(), approve, reply }).map_err(|_| DelegateError::Failed("closed".into()))?;
         // 批准要开标签,比按一个键慢一点
         rx.recv_timeout(Duration::from_secs(5)).unwrap_or(Err(DelegateError::Failed("timeout".into())))
+    }
+
+    fn start_task(&self, path: &Path, agent: &str, prompt: &str) -> Result<String, TaskError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .try_send(Req::Task { path: path.to_path_buf(), agent: agent.into(), prompt: prompt.into(), reply })
+            .map_err(|_| TaskError::Failed("closed".into()))?;
+        rx.recv_timeout(Duration::from_secs(5)).unwrap_or(Err(TaskError::Failed("timeout".into())))
     }
 
     fn device_pending(&self, p: &gtree_remote::devices::PendingDevice) {
@@ -1010,7 +1020,7 @@ fn handle_req(
         Req::Tl(r) => tl::handle(view, tls, r, cx),
         Req::Convo(r) => convo::handle(view, convos, r, cx),
         // 弹提示 / 开标签要窗口,在服务循环里单独处理(见 start_remote_service)
-        Req::DevicePending(_) | Req::Delegate { .. } => {}
+        Req::DevicePending(_) | Req::Delegate { .. } | Req::Task { .. } => {}
         Req::Answer { tab, key, fp, reply } => {
             let r = match view.find_terminal(&tab, cx) {
                 // 当场再认一遍屏幕:和手机看到的是同一块提示才按(画面换成下一个授权框时,「按 1」会放行另一条命令)
@@ -1290,14 +1300,19 @@ fn build_agents(roots: &[(PathBuf, String)], wt_cache: &mut HashMap<PathBuf, (In
                 }
             }
             agents.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
+            // 「最近有动静」:这条线上 agent 最后一次更新(手机新开任务时按它排、默认选,见 mobile.md 1b);没有过就不给
+            let active_at = agents.first().map(|s| s.updated_at);
             json!({
                 "name": if main { name.clone() } else { path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() },
                 "branch": branch,
                 "path": path,
+                "main": main,
+                "active_at": active_at,
                 "agents": agents.iter().map(|s| agent_json(s, now)).collect::<Vec<_>>(),
             })
         };
-        for w in wts {
+        // AI 临时 worktree(`.claude/worktrees/agent-*` 这类)不给手机:它们用完即删,也不该在上面新开任务
+        for w in wts.iter().filter(|w| !gtree_core::worktree::is_ai_temp_path(&w.path)) {
             worktrees.push(entry(&w.path, &w.branch, w.main, &mut used));
         }
         // git 没列出来的目录(子目录里开的会话)
@@ -1311,7 +1326,19 @@ fn build_agents(roots: &[(PathBuf, String)], wt_cache: &mut HashMap<PathBuf, (In
         projects.push(json!({ "name": name, "root": root, "worktrees": worktrees }));
     }
     projects.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    json!({ "projects": projects })
+    json!({ "projects": projects, "starters": starters() })
+}
+
+/// 手机上「新任务」能选哪几个 agent:这台电脑上装了、能开标签交代任务的(和委派同一个口径)。
+fn starters() -> Value {
+    let reg = crate::agent_providers::init_registry();
+    let list: Vec<Value> = reg
+        .all()
+        .into_iter()
+        .filter(|p| p.supports_delegation() && (p.always_visible() || p.is_detected()))
+        .map(|p| json!({ "id": p.id(), "name": p.name() }))
+        .collect();
+    Value::Array(list)
 }
 
 // ───────────────────────── RootView 一侧 ─────────────────────────
@@ -1408,6 +1435,10 @@ impl RootView {
                         Req::Delegate { id, approve, reply } => {
                             let ok = this.update_in(cx, |v, window, cx| v.rpc_decide_remote(id, *approve, window, cx)).unwrap_or(false);
                             let _ = reply.send(if ok { Ok(()) } else { Err(DelegateError::Gone) });
+                        }
+                        Req::Task { path, agent, prompt, reply } => {
+                            let r = this.update_in(cx, |v, window, cx| v.remote_start_task(path, agent, prompt, window, cx)).unwrap_or(Err(TaskError::Failed("closed".into())));
+                            let _ = reply.send(r);
                         }
                         _ => {}
                     }
@@ -1627,6 +1658,12 @@ fn send_pushes(items: Vec<gtree_remote::notify::Item>, cx: &App) {
 }
 
 /// 设置里「停掉推送」:电脑不再给这台手机推(手机上开关随之显示为关,想要再在手机上打开)。
+pub(crate) fn set_device_task(id: &str, on: bool, cx: &mut App) {
+    init(cx);
+    cx.global::<RemoteState>().devices.set_can_task(id, on);
+    cx.refresh_windows();
+}
+
 pub(crate) fn stop_push(id: &str, cx: &mut App) {
     init(cx);
     cx.global::<RemoteState>().devices.set_push(id, None);

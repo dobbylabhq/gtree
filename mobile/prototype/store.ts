@@ -2,6 +2,7 @@
 import { batch, signal } from "nsh";
 import { AGENTS, type Agent, CONFLICTS, DEMO_DELEGATES, PROJECTS } from "./data";
 import { isRemote } from "./source";
+import type { Line, Starter } from "./remote/map";
 import { t } from "./i18n";
 
 // 数据来源由 boot 决定:演示时 enterDemo() 灌进假数据,真连时 applyRemote() 灌桌面给的。
@@ -15,10 +16,21 @@ const handled = signal(0);
 /** 已经留过话的「在改同一个文件」(id → 让谁等)。 */
 const notes = signal<Record<string, string>>({});
 
-export const allAgents = () => agents();
+/** 刚从手机新开的任务:电脑还没报来它的会话之前先占个位(id `new:<标签>`),报来同一个标签的会话后就让给它。 */
+const started = signal<(Agent & { at: number })[]>([]);
+const STARTED_PREFIX = "new:";
+/** 占位最多留多久(电脑一直没报来会话:没装 hook、agent 起不来) */
+const STARTED_TTL_MS = 10 * 60_000;
+const unmatched = () => started().filter((p) => !agents().some((a) => a.tab === p.tab));
+
+export const allAgents = () => [...unmatched(), ...agents()];
 /** 「全部」里的项目分组:演示用固定顺序,真连按桌面给的顺序。 */
-export const projectNames = () => (isRemote() ? [...new Set(agents().map((a) => a.project))] : PROJECTS);
-export const agentById = (id: string) => agents().find((a) => a.id === id) ?? delegates().find((a) => a.id === id);
+export const projectNames = () => (isRemote() ? [...new Set(allAgents().map((a) => a.project))] : PROJECTS);
+/** 按 id 找;`new:<标签>`(刚新开的)在电脑报来会话后就是那个会话。 */
+export const agentById = (id: string) =>
+  agents().find((a) => a.id === id) ??
+  delegates().find((a) => a.id === id) ??
+  (id.startsWith(STARTED_PREFIX) ? (agents().find((a) => a.tab === id.slice(STARTED_PREFIX.length)) ?? started().find((a) => a.id === id)) : undefined);
 export const conflictById = (id: string) => CONFLICTS.find((c) => c.id === id);
 export const waitingQueue = () => queue().map((id) => agentById(id)!).filter(Boolean);
 export const handledCount = () => handled();
@@ -138,8 +150,51 @@ export function applyRemote(list: Agent[], dels: Agent[] = []) {
   batch(() => {
     agents.set(list);
     delegates.set(dels);
+    // 占位:会话报来了、或等太久了就不要了(已经打开的对话页靠 agentById 按标签找到真会话)
+    const now = Date.now();
+    if (started().length) started.set(started().filter((p) => now - p.at < STARTED_TTL_MS && !list.some((a) => a.tab === p.tab)));
     reconcileQueue();
   });
+}
+
+// ───────── 新开任务(mobile.md 1b)─────────
+/** 电脑上能新开任务的线 / 装了的 agent(null = 电脑太旧,不显示入口)。 */
+const lines = signal<Line[]>([]);
+const starters = signal<Starter[] | null>(null);
+export const taskLines = () => lines();
+export const taskStarters = () => starters();
+export function applyLines(l: Line[], s: Starter[] | null) {
+  batch(() => {
+    lines.set(l);
+    starters.set(s);
+  });
+}
+
+/** 真正去电脑上开(boot 接上):返回新标签;失败抛 RemoteError(status / code)。 */
+let taskStarter: ((path: string, agent: string, prompt: string, rid: string) => Promise<string>) | undefined;
+export function setTaskStarter(fn: typeof taskStarter) {
+  taskStarter = fn;
+}
+
+/** 新开一个任务,返回要打开的页面 id。真连:电脑开好标签后先放一个占位;演示:直接加一个在干活的。 */
+export async function startTask(line: Line, agent: Starter, prompt: string, rid: string): Promise<string> {
+  if (!isRemote() || !taskStarter) {
+    const id = `${STARTED_PREFIX}demo-${rid}`;
+    agents.update((list) => [
+      { id, project: line.project, worktree: line.name, branch: line.branch, status: "working", doing: t().home.newSession(prompt), changes: [], tab: id },
+      ...list,
+    ]);
+    return id;
+  }
+  const tab = await taskStarter(line.path, agent.id, prompt, rid);
+  const id = `${STARTED_PREFIX}${tab}`;
+  if (!started().some((p) => p.id === id)) {
+    started.update((l) => [
+      { id, project: line.project, worktree: line.name, branch: line.branch, status: "working", doing: t().task.startingAgent(agent.name), changes: [], tab, at: Date.now() },
+      ...l,
+    ]);
+  }
+  return id;
 }
 
 /** 演示:灌假数据。 */
@@ -152,6 +207,9 @@ export function clearAgents() {
   batch(() => {
     agents.set([]);
     delegates.set([]);
+    started.set([]);
+    lines.set([]);
+    starters.set(null);
     queue.set([]);
     pending.set(null);
     answered.clear();
@@ -200,18 +258,6 @@ export function askToWait(conflictId: string, agentId: string) {
   );
 }
 
-/** 语音派活:在选中的 worktree 上开一个会话。 */
-export function dispatch(project: string, worktree: string, task: string): string {
-  const id = `new-${worktree}`;
-  if (!agentById(id)) {
-    agents.update((list) => [
-      { id, project, worktree, branch: `fix/${worktree}`, status: "working", doing: t().home.newSession(task), changes: [] },
-      ...list,
-    ]);
-  }
-  return id;
-}
-
 /** 设置里的「重来一遍」:恢复全部假数据。 */
 export function resetAll() {
   if (pendingTimer) clearTimeout(pendingTimer);
@@ -225,5 +271,22 @@ export function resetAll() {
     notes.set({});
     pending.set(null);
     swiped.set(false);
+    started.set([]);
+    lines.set(demoLines());
+    starters.set([
+      { id: "claude", name: "Claude Code" },
+      { id: "codex", name: "Codex" },
+    ]);
   });
+}
+
+/** 演示:每个项目的主目录 + 假 agent 所在的线(越靠前越「最近」)。 */
+function demoLines(): Line[] {
+  const now = Math.floor(Date.now() / 1000);
+  const out: Line[] = PROJECTS.map((p) => ({ path: `/demo/${p}`, project: p, name: p, branch: "main", main: true, activeAt: 0, status: "idle" as const }));
+  AGENTS.forEach((a, i) => {
+    if (out.some((l) => l.project === a.project && l.name === a.worktree)) return;
+    out.push({ path: `/demo/${a.project}/${a.worktree}`, project: a.project, name: a.worktree, branch: a.branch, main: false, activeAt: now - i * 1800, status: a.status });
+  });
+  return out;
 }

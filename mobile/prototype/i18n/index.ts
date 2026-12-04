@@ -15,6 +15,7 @@ import * as home from "./home";
 import * as misc from "./misc";
 import * as remote from "./remote";
 import * as settings from "./settings";
+import * as task from "./task";
 import * as term from "./term";
 
 export type { Lang, Tri } from "./lang";
@@ -28,6 +29,7 @@ const pack = (l: Lang) => ({
   remote: remote[l],
   term: term[l],
   misc: misc[l],
+  task: task[l],
 });
 export type Strings = ReturnType<typeof pack>;
 const ALL: Record<Lang, Strings> = { en: pack("en"), ja: pack("ja"), zh: pack("zh") };

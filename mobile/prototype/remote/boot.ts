@@ -11,7 +11,7 @@ import { langOf } from "../i18n/lang";
 import type { Agent } from "../data";
 import { isImagePath } from "../images";
 import { openViewer, type Rect } from "../ui/image-viewer";
-import { agentById, allAgents, answerNow, applyRemote, bringToFront, clearAgents, enterDemo, setRemoteFailure, setRemoteSender, waitingQueue } from "../store";
+import { agentById, allAgents, answerNow, applyLines, applyRemote, bringToFront, clearAgents, enterDemo, setRemoteFailure, setRemoteSender, setTaskStarter, waitingQueue } from "../store";
 import { setTab } from "../tabs";
 import { refreshPush } from "./push";
 import { REASONS, type Reason } from "./diagnose";
@@ -20,7 +20,7 @@ import { nav } from "../nav";
 import { toast } from "../ui/toast";
 import { deviceId, deviceNameFromUA } from "./device";
 import { Remote, type RemoteConfig, RemoteError } from "./client";
-import { DELEGATE_PREFIX, isDelegateId, mapAgents, mapDelegates } from "./map";
+import { DELEGATE_PREFIX, isDelegateId, mapAgents, mapDelegates, mapLines, mapStarters } from "./map";
 import { isRelayBase, normalizeRoutes, type Route, type RouteKind } from "./route";
 import { cacheScopeOf } from "./e2e";
 import { addressHash, keepLinkInAddress, linkHash, pairFromPage, parsePairLink, type Pair } from "./link";
@@ -245,6 +245,7 @@ function startRemote(cfg: RemoteConfig) {
   remote = new Remote(cfg, {
     onAgents: (d) => {
       applyRemote(mapAgents(d), mapDelegates(d));
+      applyLines(mapLines(d), mapStarters(d));
       setAgentsLoaded(true);
       tryOpen();
     },
@@ -320,6 +321,10 @@ function startRemote(cfg: RemoteConfig) {
     const tab = agentById(id)?.tab;
     if (!tab || !remote) throw new RemoteError(409, undefined, "not_embedded");
     await remote.answer(tab, key, fp);
+  });
+  setTaskStarter(async (path, agent, prompt, rid) => {
+    if (!remote) throw new RemoteError(503, undefined, "offline");
+    return remote.startTask(path, agent, prompt, rid);
   });
   setRemoteFailure((_id, status, code) => {
     // 电脑上的画面已经换了(在电脑上答过了 / 换成下一个授权):什么都没按,刷新后看新的

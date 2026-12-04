@@ -3,7 +3,7 @@
 //   连上:几条路一起试(e2e.ts),第一帧 state 里就有电脑名 / 版本 / 语言和 agent 快照(PROTO 4,合并握手);
 //         老电脑没有就照旧 GET /api/hello、/api/agents
 //   events:WS /api/events(带 `?have=<快照指纹>`,同一份不再推),推 {t:"agents",...}
-//   answer:POST /api/answer { tab, key };delegate:POST /api/delegate { id, approve }(委派卡片)
+//   answer:POST /api/answer { tab, key };delegate:POST /api/delegate { id, approve }(委派卡片);task:POST /api/task(新开任务)
 //   term:WS /api/tl/<tab>(见 term.ts);convo:WS /api/convo/<tab>(见 convo.ts)
 //
 // **连接状态只有一套**(2026-12):断线重连、回到前台、走中继时后台探直连,全在这里 + E2EChannel 里决定,
@@ -192,6 +192,14 @@ export class Remote {
   /** 批准 / 拒绝一张委派卡片(`id` 是电脑上的卡片 id,不带 `d:`)。409 `gone` = 电脑上已经处理过 / 发起方不等了,什么都没做。 */
   decideDelegate(id: string, approve: boolean) {
     return this.req<unknown>("/api/delegate", { method: "POST", body: { id, approve } });
+  }
+
+  /** 在电脑上那条线新开一个 agent 标签(mobile.md 1b),返回标签。`rid` 同一次点击的重发电脑只开一个。
+   *  失败抛 RemoteError:403 `task_disabled` / 404 `no_worktree` / 422 `no_agent`、`bad_prompt` / 501 电脑太旧 / 503 `failed`。 */
+  async startTask(path: string, agent: string, prompt: string, rid: string): Promise<string> {
+    const r = await this.req<{ tab?: string }>("/api/task", { method: "POST", body: { path, agent, prompt, rid } }, 10000);
+    if (!r.tab) throw new RemoteError(503, undefined, "failed");
+    return String(r.tab);
   }
 
   /** 开始:连、拉一遍、挂上推送;断了自己重连;走中继时每 30 秒探一次直连。 */

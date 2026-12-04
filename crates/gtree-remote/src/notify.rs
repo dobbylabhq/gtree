@@ -216,7 +216,7 @@ mod tests {
         let ua = p256::elliptic_curve::sec1::ToEncodedPoint::to_encoded_point(&ua, false);
         let b = |x: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(x);
         let sub = Subscription::parse(&json!({ "endpoint": format!("https://web.push.apple.com/{id}"), "keys": { "p256dh": b(ua.as_bytes()), "auth": b(&[1u8; 16]) } })).unwrap();
-        Device { id: id.into(), name: "iPhone".into(), allowed_at: 0, last_used, last_via: "relay".into(), push: push.then_some(sub), key: None }
+        Device { id: id.into(), name: "iPhone".into(), allowed_at: 0, last_used, last_via: "relay".into(), push: push.then_some(sub), key: None, no_task: false }
     }
 
     #[test]

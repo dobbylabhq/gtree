@@ -8,7 +8,8 @@ import { t } from "../i18n";
 import { backoff } from "./client";
 import type { ChanSocket, E2EChannel } from "./e2e";
 
-export type ConvoState = "connecting" | "online" | "reconnecting" | "none" | "exited";
+/** starting:刚新开的会话,电脑那边 Claude Code 还在启动、会话记录还没出来(出来了自动接上)。 */
+export type ConvoState = "connecting" | "online" | "reconnecting" | "starting" | "none" | "exited";
 
 /** 电脑发来的一件事(字段见 gtree-ui/src/remote/convo.rs 的 event_json)。 */
 export type Ev =
@@ -257,6 +258,9 @@ export class RemoteConvo {
         }
         case "cmds":
           this.skills.set(((m.skills as [string, string][]) ?? []).filter((x) => Array.isArray(x) && typeof x[0] === "string"));
+          break;
+        case "starting":
+          this.state.set("starting");
           break;
         case "none":
           this.state.set("none");

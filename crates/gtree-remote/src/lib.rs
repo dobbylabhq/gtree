@@ -49,6 +49,20 @@ pub enum DelegateError {
     Failed(String),
 }
 
+/// 手机上新开任务(`POST /api/task`)没开成的原因。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TaskError {
+    /// 这台电脑不支持(老实现 / 测试)
+    Unsupported,
+    /// 那条线不在了(目录没了 / 项目没在 gtree 里开着)
+    NoWorktree,
+    /// 那个 agent 这台电脑上没装 / 不认识
+    NoAgent,
+    /// 话是空的或太长
+    BadPrompt,
+    Failed(String),
+}
+
 /// 手机看到的那块授权提示的指纹(`/api/agents` 里 `waiting.fp` 原样带回来;算法在 gtree-core 的 `cc_prompt`)。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PromptFp {
@@ -112,6 +126,11 @@ pub trait Host: Send + Sync + 'static {
     /// 手机只是另一个按按钮的地方。默认没有委派
     fn decide_delegate(&self, _id: &str, _approve: bool) -> Result<(), DelegateError> {
         Err(DelegateError::Gone)
+    }
+    /// 手机上新开任务:在 `path`(某个已知 worktree 的根)开一个 `agent` 标签,第一句话是 `prompt`,返回新标签的标记。
+    /// 手机就是人在点,不弹二次批准;校验(目录在、agent 装了、项目在 gtree 里开着、话不空不超长)由实现方做。默认不支持
+    fn start_task(&self, _path: &std::path::Path, _agent: &str, _prompt: &str) -> Result<String, TaskError> {
+        Err(TaskError::Unsupported)
     }
     fn timeline_attach(&self, _tab: &str, _out: std::sync::mpsc::Sender<serde_json::Value>) -> Result<Box<dyn timeline::TlConn>, TermError> {
         Err(TermError::NotFound)

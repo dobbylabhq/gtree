@@ -2,7 +2,7 @@
 // 你的话在右边;回答整段出现(会话记录写完一段才落盘);连续的思考 / 工具调用折成一张「工作日志」卡;问你的选择题单独成卡。
 // 底部:状态条(在想 / 正在运行 xxx / 等你授权)、模式(点一下 = ⇧Tab)、命令(/compact …)、附图、发送 / 长按停下。
 // 原始终端在右上角(中继下提示耗流量)。
-import { cleanup, effect, List, Picker, Scroll, signal, Text, View, windowSize } from "nsh";
+import { cleanup, createMotion, effect, List, Picker, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input, NavPage, Sheet, TextView } from "nsh/base";
 import { t } from "../i18n";
 import { nav } from "../nav";
@@ -170,6 +170,9 @@ export function ChatPage(props: { id: string }) {
       toast(t().chat.pickFailed, { icon: "triangle-alert" });
     }
   };
+  const slowStart = signal(false);
+  const slowTimer = setTimeout(() => slowStart.set(true), 30_000);
+  cleanup(() => clearTimeout(slowTimer));
   const openTerminal = () => {
     if (connRoute() === "relay") toast(t().chat.relayCost, { icon: "triangle-alert", ms: 2600 });
     nav.push({ name: "terminal", id: props.id });
@@ -223,9 +226,28 @@ export function ChatPage(props: { id: string }) {
               </If>
             }
             empty={
-              <View class="flex-1 items-center justify-center py-20">
-                <Text class="text-sm text-muted-foreground">{src?.state() === "online" ? t().chat.empty : t().chat.connecting}</Text>
-              </View>
+              <If
+                when={src?.state() === "starting"}
+                else={
+                  <View class="flex-1 items-center justify-center py-20">
+                    <Text class="text-sm text-muted-foreground">{src?.state() === "online" ? t().chat.empty : t().chat.connecting}</Text>
+                  </View>
+                }
+              >
+                {/* 刚从手机新开:等 Claude Code 起来(电脑那边一有会话记录就自动接上);30 秒还没起来多半卡在登录之类的提示上 */}
+                <View testID="chat-starting" class="flex-1 items-center justify-center gap-3 py-20">
+                  <View class="flex-row items-center gap-2">
+                    <View class="size-2 rounded-full bg-ai" style={createMotion({ enter: "breathe" }).style} />
+                    <Text class="text-sm text-ai">{t().task.startingAgent("Claude Code")}</Text>
+                  </View>
+                  <If when={slowStart()}>
+                    <Button testID="chat-starting-term" onPress={openTerminal} class="flex-row items-center gap-1 active:opacity-60">
+                      <Text class="text-sm text-muted-foreground">{t().task.notUpYet}</Text>
+                      <Icon name="chevron-right" size={14} color="muted-foreground" />
+                    </Button>
+                  </If>
+                </View>
+              </If>
             }
           >
             {(b: () => Block) => <Row b={b()} open={open()} toggle={toggle} src={src} />}

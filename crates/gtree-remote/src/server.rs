@@ -20,7 +20,7 @@ use tungstenite::{Message, WebSocket};
 
 use crate::http::{self, Request};
 use crate::devices::{self, Devices, PendingDevice, Verdict};
-use crate::{files, images, token, AnswerError, DelegateError, Host, TermConn, TermError, TermOut};
+use crate::{files, images, token, AnswerError, DelegateError, Host, TaskError, TermConn, TermError, TermOut};
 
 /// 同时处理的连接数上限(手机一个 events + 几个终端,绰绰有余;挡住乱连的)
 const MAX_CONNS: usize = 64;
@@ -136,6 +136,8 @@ struct Shared {
     conns: AtomicUsize,
     /// 每个非本机 IP 正占着几条连接(见 [`MAX_CONNS_PER_IP`])
     per_ip: Mutex<HashMap<std::net::IpAddr, usize>>,
+    /// 最近开过的任务(手机给的请求 id → 标签):断线重发、点两下都只开一个
+    task_rids: Mutex<std::collections::VecDeque<(String, String)>>,
     ws_count: AtomicUsize,
     /// 最近一次鉴权通过的时间(unix 毫秒,0 = 从来没有)
     last_auth_ms: AtomicU64,
@@ -195,6 +197,7 @@ impl Server {
             stop: AtomicBool::new(false),
             conns: AtomicUsize::new(0),
             per_ip: Mutex::new(HashMap::new()),
+            task_rids: Mutex::new(Default::default()),
             ws_count: AtomicUsize::new(0),
             last_auth_ms: AtomicU64::new(0),
             push_key: cfg.push_key,
@@ -506,6 +509,7 @@ fn api(sh: &Arc<Shared>, mut stream: TcpStream, req: Request, dev: Option<String
         "/api/events" if get => ws_events(sh, stream, &req, dev),
         "/api/answer" if req.method == "POST" => answer(sh, stream, &req),
         "/api/delegate" if req.method == "POST" => delegate(sh, stream, &req),
+        "/api/task" if req.method == "POST" => api_task(sh, stream, &req, dev.as_deref()),
         p if get && p.starts_with("/api/term/") => ws_term(sh, stream, &req, &p["/api/term/".len()..], dev),
         p if get && p.starts_with("/api/tl/") => ws_timeline(sh, stream, &req, &p["/api/tl/".len()..], dev),
         p if get && p.starts_with("/api/convo/") => ws_convo(sh, stream, &req, &p["/api/convo/".len()..], dev),
@@ -514,7 +518,7 @@ fn api(sh: &Arc<Shared>, mut stream: TcpStream, req: Request, dev: Option<String
         "/api/image" if get => api_image(sh, stream, &req),
         // 阶段 2 不做:改动 / diff
         "/api/changes" | "/api/diff" => err(&mut stream, 501, "not_implemented"),
-        "/api/hello" | "/api/agents" | "/api/events" | "/api/answer" | "/api/delegate" => err(&mut stream, 405, "method_not_allowed"),
+        "/api/hello" | "/api/agents" | "/api/events" | "/api/answer" | "/api/delegate" | "/api/task" => err(&mut stream, 405, "method_not_allowed"),
         _ => err(&mut stream, 404, "not_found"),
     }
 }
@@ -583,6 +587,56 @@ fn delegate(sh: &Arc<Shared>, mut stream: TcpStream, req: &Request) {
         Ok(()) => http::respond_json(&mut stream, 200, &json!({ "ok": true })),
         Err(DelegateError::Gone) => err(&mut stream, 409, "gone"),
         Err(DelegateError::Failed(m)) => http::respond_json(&mut stream, 503, &json!({ "error": "failed", "message": m })),
+    }
+}
+
+/// 手机上新开任务的一句话最多多少字(和电脑上委派的上限一致)
+const MAX_TASK_PROMPT_CHARS: usize = 20_000;
+
+/// `POST /api/task { path, agent, prompt, rid? }` → `{ tab }`:在电脑上那条线开一个 agent 标签干活(手机就是人在点,不再弹批准)。
+/// 这里只挡明显不对的输入;那条线在不在、agent 装没装由界面判。`rid` 是手机生成的请求 id:同一个 rid 再来(断线重发、点了两下)
+/// 回上次那个标签、不再开。错误:400 输入不对 / 403 `task_disabled`(电脑上关了这台手机的新开任务)/ 404 `no_worktree` /
+/// 422 `no_agent` 或 `bad_prompt` / 501 不支持 / 503 `failed`(带 message)。
+fn api_task(sh: &Arc<Shared>, mut stream: TcpStream, req: &Request, dev: Option<&str>) {
+    if let Some(d) = dev {
+        if !sh.devices.can_task(d) {
+            return err(&mut stream, 403, "task_disabled");
+        }
+    }
+    let Ok(v) = serde_json::from_slice::<Value>(&req.body) else { return err(&mut stream, 400, "bad_json") };
+    let (Some(path), Some(agent), Some(prompt)) = (v.get("path").and_then(Value::as_str), v.get("agent").and_then(Value::as_str), v.get("prompt").and_then(Value::as_str)) else {
+        return err(&mut stream, 400, "missing_field");
+    };
+    let path = std::path::Path::new(path);
+    let agent_ok = !agent.is_empty() && agent.len() <= 32 && agent.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !path.is_absolute() || path.components().any(|c| matches!(c, std::path::Component::ParentDir)) || !agent_ok {
+        return err(&mut stream, 400, "bad_value");
+    }
+    if prompt.trim().is_empty() || prompt.chars().count() > MAX_TASK_PROMPT_CHARS {
+        return err(&mut stream, 422, "bad_prompt");
+    }
+    let rid = v.get("rid").and_then(Value::as_str).filter(|r| !r.is_empty() && r.len() <= 64 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    // 查和开在同一把锁里:同一个 rid 并发来两次也只开一个(开任务很少,串起来没关系)
+    let mut rids = sh.task_rids.lock().unwrap();
+    if let Some((_, tab)) = rid.and_then(|r| rids.iter().find(|(x, _)| x == r)) {
+        return http::respond_json(&mut stream, 200, &json!({ "tab": tab }));
+    }
+    match sh.host.start_task(path, agent, prompt) {
+        Ok(tab) => {
+            if let Some(r) = rid {
+                rids.push_back((r.to_string(), tab.clone()));
+                if rids.len() > 64 {
+                    rids.pop_front();
+                }
+            }
+            drop(rids);
+            http::respond_json(&mut stream, 200, &json!({ "tab": tab }))
+        }
+        Err(TaskError::Unsupported) => err(&mut stream, 501, "not_implemented"),
+        Err(TaskError::NoWorktree) => err(&mut stream, 404, "no_worktree"),
+        Err(TaskError::NoAgent) => err(&mut stream, 422, "no_agent"),
+        Err(TaskError::BadPrompt) => err(&mut stream, 422, "bad_prompt"),
+        Err(TaskError::Failed(m)) => http::respond_json(&mut stream, 503, &json!({ "error": "failed", "message": m })),
     }
 }
 
@@ -1051,6 +1105,17 @@ mod tests {
             g.push(format!("delegate:{id}:{approve}"));
             Ok(())
         }
+        /// `/w` 下的线才有;agent 只认 claude / codex
+        fn start_task(&self, path: &std::path::Path, agent: &str, prompt: &str) -> Result<String, TaskError> {
+            if !path.starts_with("/w") {
+                return Err(TaskError::NoWorktree);
+            }
+            if agent != "claude" && agent != "codex" {
+                return Err(TaskError::NoAgent);
+            }
+            self.0.push(format!("task:{}:{agent}:{prompt}", path.display()));
+            Ok("t9".into())
+        }
         fn file_context(&self, tab: &str) -> Result<crate::FileContext, TermError> {
             if tab != "t1" {
                 return Err(TermError::NotFound);
@@ -1256,6 +1321,42 @@ mod tests {
         assert_eq!(codes.iter().filter(|&&c| c == 200).count(), 1, "{codes:?}");
         assert_eq!(codes.iter().filter(|&&c| c == 409).count(), 7, "{codes:?}");
         assert_eq!(log.all().iter().filter(|l| l.starts_with("delegate:beef:")).count(), 1);
+    }
+
+    fn post(a: SocketAddr, path: &str, body: &str) -> (u16, Value) {
+        let raw = format!("POST {path} HTTP/1.1\r\nHost: x\r\n{}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", bearer(), body.len());
+        let (s, _, b) = http(a, &raw);
+        (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    #[test]
+    fn task_开标签_校验() {
+        let (srv, log) = start(None);
+        let a = srv.addr();
+        assert_eq!(post(a, "/api/task", r#"{"path":"/w/app","agent":"claude","prompt":"修一下登录"}"#), (200, json!({ "tab": "t9" })));
+        assert_eq!(log.all(), vec!["task:/w/app:claude:修一下登录"]);
+        let code = |body: &str| {
+            let (s, v) = post(a, "/api/task", body);
+            (s, v["error"].as_str().unwrap_or("").to_string())
+        };
+        assert_eq!(code(r#"{"path":"/x/app","agent":"claude","prompt":"a"}"#), (404, "no_worktree".into()));
+        assert_eq!(code(r#"{"path":"/w/app","agent":"vim","prompt":"a"}"#), (422, "no_agent".into()));
+        assert_eq!(code(r#"{"path":"/w/app","agent":"claude","prompt":"  \n "}"#), (422, "bad_prompt".into()));
+        let long = "字".repeat(20_001);
+        assert_eq!(code(&format!(r#"{{"path":"/w/app","agent":"claude","prompt":"{long}"}}"#)), (422, "bad_prompt".into()));
+        for bad in [r#"{"path":"w/app","agent":"claude","prompt":"a"}"#, r#"{"path":"/w/../etc","agent":"claude","prompt":"a"}"#, r#"{"path":"/w/app","agent":"Claude;rm","prompt":"a"}"#] {
+            assert_eq!(code(bad), (400, "bad_value".into()), "{bad}");
+        }
+        assert_eq!(code(r#"{"path":"/w/app","agent":"claude"}"#), (400, "missing_field".into()));
+        assert_eq!(code("nope"), (400, "bad_json".into()));
+        assert_eq!(get(a, "/api/task", &bearer()).0, 405);
+        // 只有第一条真的开了
+        assert_eq!(log.all().len(), 1);
+        // 同一个请求 id 再来(断线重发):回同一个标签,不再开
+        let body = r#"{"path":"/w/app","agent":"codex","prompt":"b","rid":"r-1"}"#;
+        assert_eq!(post(a, "/api/task", body), (200, json!({ "tab": "t9" })));
+        assert_eq!(post(a, "/api/task", body), (200, json!({ "tab": "t9" })));
+        assert_eq!(log.all().len(), 2);
     }
 
     #[test]

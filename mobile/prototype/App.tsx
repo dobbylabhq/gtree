@@ -9,7 +9,7 @@ import { SettingsTab } from "./pages/Settings";
 import { SimulatorPage } from "./pages/Simulator";
 import { TerminalPage } from "./pages/Terminal";
 import { ChatPage } from "./pages/Chat";
-import { VoiceSheet } from "./pages/Voice";
+import { NewTaskSheet } from "./pages/NewTask";
 import { WaitingTab } from "./pages/Waiting";
 import { GuidePage, PairPage, SwitchPage } from "./pages/Guide";
 import { boot, onLifecycle } from "./remote/boot";
@@ -23,7 +23,7 @@ import { ToastHost } from "./ui/toast";
 import type { IconName } from "./ui/icons";
 import { t } from "./i18n";
 
-const voiceOpen = signal(false);
+const newTaskOpen = signal(false);
 /** 模拟的推送横幅(真实版本是系统推送,点开落到同一个地方:那一张卡 / 那个页面,第 20 条)。 */
 type BannerKind = "conflict" | "waiting";
 const banner = signal<{ n: number; kind: BannerKind } | null>(null);
@@ -62,10 +62,10 @@ function Home() {
       <View class="flex-1 bg-background">
         <View class="flex-1">
           <If when={currentTab() === 0}>
-            <WaitingTab onVoice={() => voiceOpen.set(true)} />
+            <WaitingTab onNewTask={() => newTaskOpen.set(true)} />
           </If>
           <If when={currentTab() === 1}>
-            <AllAgentsTab onVoice={() => voiceOpen.set(true)} />
+            <AllAgentsTab onNewTask={() => newTaskOpen.set(true)} />
           </If>
           <If when={currentTab() === 2}>
             <SettingsTab onBanner={showBanner} />
@@ -274,7 +274,7 @@ function Main() {
         }}
       </NavStack>
       <Each of={banner() ? [banner()!] : []} key={(b) => b.n}>{(b) => <Banner kind={b().kind} />}</Each>
-      <VoiceSheet open={voiceOpen()} onClose={() => voiceOpen.set(false)} />
+      <NewTaskSheet open={newTaskOpen()} onClose={() => newTaskOpen.set(false)} />
       <ImageViewerHost />
       <If when={isRemote() && connState() !== "online"}>
         <ReconnectHint />

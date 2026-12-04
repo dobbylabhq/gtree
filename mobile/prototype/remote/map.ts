@@ -51,6 +51,10 @@ export interface ApiWorktree {
   name?: string;
   branch?: string;
   path?: string;
+  /** 项目本身那个目录(不是另外切出来的 worktree) */
+  main?: boolean;
+  /** 这条线上 agent 最后一次有动静(unix 秒);没有过是 null */
+  active_at?: number | null;
   agents?: ApiAgent[];
 }
 export interface ApiProject {
@@ -72,9 +76,61 @@ export interface ApiDelegate {
   verified?: boolean;
   since?: number;
 }
+/** 电脑上装了、能从手机新开任务的 agent(老电脑没有这个字段 = 不支持新开任务)。 */
+export interface ApiStarter {
+  id?: string;
+  name?: string;
+}
 export interface ApiAgents {
   projects?: ApiProject[];
   delegates?: ApiDelegate[];
+  starters?: ApiStarter[];
+}
+
+/** 能新开任务的一条线(「新任务」面板选「在哪做」用)。 */
+export interface Line {
+  /** 电脑上的完整路径(开任务时原样带回去) */
+  path: string;
+  project: string;
+  name: string;
+  branch: string;
+  main: boolean;
+  /** 最近有动静(unix 秒),0 = 没有过 */
+  activeAt: number;
+  /** 这条线上现在最「急」的状态:有在等你的就是 waiting,否则有在干活的就是 working */
+  status: Status;
+}
+export interface Starter {
+  id: string;
+  name: string;
+}
+
+/** 电脑给的项目 → 能新开任务的线(电脑已经去掉了 AI 临时目录;没有路径的不要)。 */
+export function mapLines(data: ApiAgents): Line[] {
+  const out: Line[] = [];
+  for (const p of data.projects ?? []) {
+    for (const w of p.worktrees ?? []) {
+      if (typeof w.path !== "string" || !w.path) continue;
+      const st = (w.agents ?? []).map((a) => (a.phase === "error" && a.stop?.urgent ? "waiting" : statusOf(a)));
+      const status: Status = st.includes("waiting") ? "waiting" : st.includes("working") ? "working" : "idle";
+      out.push({
+        path: w.path,
+        project: p.name ?? "",
+        name: w.name ?? "",
+        branch: w.branch ?? "",
+        main: w.main === true,
+        activeAt: typeof w.active_at === "number" ? w.active_at : 0,
+        status,
+      });
+    }
+  }
+  return out;
+}
+
+/** 老电脑(没有 starters)返回 null:手机上不显示新开任务的入口。 */
+export function mapStarters(data: ApiAgents): Starter[] | null {
+  if (!Array.isArray(data.starters)) return null;
+  return data.starters.filter((s) => s && typeof s.id === "string" && s.id).map((s) => ({ id: s.id!, name: s.name || s.id! }));
 }
 
 /** 委派卡片在手机上的 id 前缀(推送里的 card 也是这样:`d:<电脑上的卡片 id>`)。 */

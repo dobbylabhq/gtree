@@ -17,8 +17,6 @@ export interface Text {
   connectingTo: (name: string) => string;
   reconnectingTo: (name: string) => string;
   connectedTo: (name: string) => string;
-  voiceLabel: string;
-  voiceBtn: string;
   loading: string;
   lastOne: string;
   swipeHint: string;
@@ -129,8 +127,6 @@ export const en: Text = {
   connectingTo: (name) => `Connecting to ${name}…`,
   reconnectingTo: (name) => `Reconnecting to ${name}…`,
   connectedTo: (name) => `Connected to ${name}`,
-  voiceLabel: "Say a task out loud",
-  voiceBtn: "Task",
   loading: "Connecting to your computer…",
   lastOne: "That was the last one",
   swipeHint: "Swipe away = later, moves to the back",
@@ -234,8 +230,6 @@ export const ja: Text = {
   connectingTo: (name) => `${name} に接続中…`,
   reconnectingTo: (name) => `${name} に再接続中…`,
   connectedTo: (name) => `${name} に接続済み`,
-  voiceLabel: "声で作業を頼む",
-  voiceBtn: "依頼",
   loading: "パソコンに接続しています…",
   lastOne: "これで最後です",
   swipeHint: "スワイプ = 後回し(いちばん後ろへ)",
@@ -339,8 +333,6 @@ export const zh: Text = {
   connectingTo: (name) => `正在连接 ${name}…`,
   reconnectingTo: (name) => `正在重新连接 ${name}…`,
   connectedTo: (name) => `已连到 ${name}`,
-  voiceLabel: "说一句派活",
-  voiceBtn: "派活",
   loading: "正在接上电脑…",
   lastOne: "这是最后一个了",
   swipeHint: "滑走 = 先放一放,排到最后",

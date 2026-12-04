@@ -598,6 +598,33 @@ impl RootView {
         .detach();
     }
 
+    /// 手机上新开任务(`POST /api/task`,B19 第 5 步):手机就是人在点,不弹卡片,和电脑上「⌘T 带一句话新开」走同一个函数。
+    /// `path` 必须正好是某个在 gtree 里开着的项目的某条 worktree(不接受项目里的任意子目录);agent 要装了、能委派。
+    pub(crate) fn remote_start_task(&mut self, path: &Path, agent: &str, prompt: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<String, gtree_remote::TaskError> {
+        use gtree_remote::TaskError;
+        if prompt.trim().is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS {
+            return Err(TaskError::BadPrompt);
+        }
+        let known = path.is_dir()
+            && self.workspaces.iter().any(|w| w.read(cx).worktrees.iter().any(|wt| gtree_net::look::same_path(&wt.path, path)));
+        if !known {
+            return Err(TaskError::NoWorktree);
+        }
+        let reg = crate::agent_providers::init_registry();
+        let Some(provider) = reg.get(agent).filter(|p| p.supports_delegation()) else { return Err(TaskError::NoAgent) };
+        if !provider.always_visible() && !provider.is_detected() {
+            return Err(TaskError::NoAgent);
+        }
+        tracing::info!(path = %path.display(), agent, "remote: phone started a task");
+        let tab = self.spawn_agent_terminal(path, agent, None, Some(prompt), true, window, cx);
+        // 新 worktree 第一次开 Claude Code 会先问「信任这个目录吗」:用户在手机上点了「在这里开工」,等于答过了
+        if agent == "claude" {
+            self.accept_trust_prompt(&tab, window, cx);
+        }
+        cx.notify();
+        Ok(tab)
+    }
+
     /// 给决策卡用(交接开出来的 Claude Code 标签同样会被问「信任这个目录吗」)。
     pub(crate) fn accept_trust_prompt_pub(&self, tab: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.accept_trust_prompt(tab, window, cx);

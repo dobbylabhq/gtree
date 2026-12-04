@@ -8,10 +8,11 @@ import { agentsLoaded, isRemote } from "../source";
 import { toast } from "../ui/toast";
 import { Icon, PageHeader, SectionLabel, StatusDot, statusLabel } from "../ui/kit";
 import { t } from "../i18n";
+import { canStartTask } from "./NewTask";
 
 const order = { waiting: 0, working: 1, idle: 2 } as const;
 
-export function AllAgentsTab(props: { onVoice: () => void }) {
+export function AllAgentsTab(props: { onNewTask: () => void }) {
   const groups = () =>
     projectNames().map((p) => ({
       project: p,
@@ -27,9 +28,14 @@ export function AllAgentsTab(props: { onVoice: () => void }) {
         title={t().home.tabAll}
         subtitle={t().home.allSummary(n("waiting"), n("working"), n("idle"))}
         right={
-          <If when={!isRemote()}>
-            <Button onPress={props.onVoice} accessibilityLabel={t().home.voiceLabel} class="mr-1 size-11 items-center justify-center rounded-full active:bg-muted">
-              <Icon name="mic" size={22} />
+          <If when={canStartTask()}>
+            <Button
+              onPress={props.onNewTask}
+              testID="new-task"
+              class="mr-1 h-10 flex-row items-center gap-1.5 rounded-full bg-secondary px-3.5 active:bg-accent"
+            >
+              <Icon name="plus" size={18} />
+              <Text class="text-sm font-medium text-foreground">{t().task.btn}</Text>
             </Button>
           </If>
         }

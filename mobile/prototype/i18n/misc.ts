@@ -1,28 +1,6 @@
-// 其余页面的文字:语音派活、模拟器、在改同一个文件、改动 / diff、看图器、改前改后对比。
+// 其余页面的文字:模拟器、在改同一个文件、改动 / diff、看图器、改前改后对比。
 // 加字段时 en / ja / zh 三份一起写(漏一种 tsc 报错)。
 export interface Text {
-  // 语音派活
-  voiceTitle: string;
-  voiceDesc: string;
-  voiceSaid: string;
-  voiceExample: string;
-  voiceTask: string;
-  voiceFinding: string;
-  voiceMic: string;
-  voiceListening: string;
-  voiceHeard: string;
-  voiceTapToSpeak: string;
-  voiceProject: string;
-  voiceTodo: string;
-  voiceWhere: string;
-  voiceWhereK: string;
-  voiceWhereV: (wt: string) => string;
-  voiceWhereSub: (wt: string) => string;
-  voiceFromK: string;
-  voiceFromV: string;
-  voiceStarted: string;
-  voiceOk: string;
-  voiceOpen: string;
 
   // 模拟器
   simTitle: string;
@@ -96,27 +74,6 @@ export interface Text {
 }
 
 export const en: Text = {
-  voiceTitle: "Say it, hand it off",
-  voiceDesc: "Say which project and what to do; gtree finds a free spot and an agent gets started.",
-  voiceSaid: "Go to gtravel and fix the login page",
-  voiceExample: "e.g. go to gtravel and fix the login page",
-  voiceTask: "Fix the login page",
-  voiceFinding: "Finding a good spot…",
-  voiceMic: "Start speaking",
-  voiceListening: "Listening…",
-  voiceHeard: "Got it",
-  voiceTapToSpeak: "Tap to speak",
-  voiceProject: "Project",
-  voiceTodo: "Task",
-  voiceWhere: "Where & starting point",
-  voiceWhereK: "Where",
-  voiceWhereV: (wt) => `A new copy: ${wt}`,
-  voiceWhereSub: (wt) => `${wt} is waiting for your answer, left it alone`,
-  voiceFromK: "From",
-  voiceFromV: "Latest code on main",
-  voiceStarted: "Started — the agent is reading the login page",
-  voiceOk: "OK",
-  voiceOpen: "Take a look",
 
   simTitle: "Simulator",
   simUsing: (wt) => `In use by ${wt}'s agent`,
@@ -186,27 +143,6 @@ export const en: Text = {
 };
 
 export const ja: Text = {
-  voiceTitle: "話して、作業を頼む",
-  voiceDesc: "どのプロジェクトで何をするかを話すと、gtree が空いている場所を見つけて agent が作業を始めます。",
-  voiceSaid: "gtravel のログイン画面を直して",
-  voiceExample: "例:gtravel のログイン画面を直して",
-  voiceTask: "ログイン画面を直す",
-  voiceFinding: "作業場所を探しています…",
-  voiceMic: "話し始める",
-  voiceListening: "聞いています…",
-  voiceHeard: "聞き取りました",
-  voiceTapToSpeak: "タップして話す",
-  voiceProject: "プロジェクト",
-  voiceTodo: "やること",
-  voiceWhere: "作業場所と開始地点",
-  voiceWhereK: "場所",
-  voiceWhereV: (wt) => `新しく ${wt} を作成`,
-  voiceWhereSub: (wt) => `${wt} は回答待ちのため、そのままにしました`,
-  voiceFromK: "開始地点",
-  voiceFromV: "main の最新コード",
-  voiceStarted: "開始しました。agent がログイン画面を読んでいます",
-  voiceOk: "OK",
-  voiceOpen: "見に行く",
 
   simTitle: "シミュレーター",
   simUsing: (wt) => `${wt} の agent が使用中`,
@@ -276,27 +212,6 @@ export const ja: Text = {
 };
 
 export const zh: Text = {
-  voiceTitle: "说一句,派个活",
-  voiceDesc: "说清楚去哪个项目、干什么;gtree 会找个空着的地方让 agent 开工。",
-  voiceSaid: "去 gtravel 修一下登录页",
-  voiceExample: "例如:去 gtravel 修一下登录页",
-  voiceTask: "修一下登录页",
-  voiceFinding: "在找合适的地方…",
-  voiceMic: "开始说话",
-  voiceListening: "在听…",
-  voiceHeard: "听完了",
-  voiceTapToSpeak: "点一下开始说",
-  voiceProject: "项目",
-  voiceTodo: "要做的",
-  voiceWhere: "在哪做、从哪开始",
-  voiceWhereK: "在哪做",
-  voiceWhereV: (wt) => `另开一份新的 ${wt}`,
-  voiceWhereSub: (wt) => `原来的 ${wt} 正在等你回答,没动它`,
-  voiceFromK: "从哪开始",
-  voiceFromV: "main 上最新的代码",
-  voiceStarted: "已开工,agent 开始读登录页了",
-  voiceOk: "好的",
-  voiceOpen: "去看看",
 
   simTitle: "模拟器",
   simUsing: (wt) => `${wt} 的 agent 正在用`,

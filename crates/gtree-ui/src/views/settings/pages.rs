@@ -551,6 +551,20 @@ fn remote(fg: Hsla, muted: Hsla, cx: &App) -> Vec<Block> {
                             .when(d.push.is_some(), |r| r.child(div().flex_none().px_1p5().rounded_sm().border_1().border_color(border).text_xs().text_color(muted).child(s.remote_device_push_on))),
                     )
                     .child(div().truncate().text_xs().text_color(muted).child(meta))
+                    .child({
+                        // 能不能从这台手机新开任务(默认能;关掉后手机上点「开工」会被告知去电脑上打开)
+                        let tid = d.id.clone();
+                        h_flex()
+                            .gap_1p5()
+                            .mt_1()
+                            .child(
+                                Switch::new(SharedString::from(format!("settings-device-task-{tid}")))
+                                    .small()
+                                    .checked(!d.no_task)
+                                    .on_click(move |v: &bool, _, cx| remote::set_device_task(&tid, *v, cx)),
+                            )
+                            .child(div().text_xs().text_color(muted).child(s.remote_device_task))
+                    })
                     .when(d.legacy(), |c| {
                         // 过渡期最后一周起 / 已过:琥珀(有风险 —— 再不更新就连不上了)
                         let c2 = if legacy_left.is_some_and(|n| n <= 7) { warn } else { muted };
