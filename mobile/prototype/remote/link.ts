@@ -3,6 +3,9 @@
 // 链接的几种样子(docs/mobile.md 第六节「几条路同时开」):
 //   App 链接 v2(2026-12)  gtree://pair?k=<连接码>&v=2&h=<电脑指纹>&lan=<ip:端口>&ts=<ip:端口>&relay=<中继主机>
 //   网页链接 v2            <主页面>#k=<连接码>&v=2&h=…&lan=…&ts=…&relay=…(都在 # 后面,不发给任何服务器;老网页只认 k)
+//   Universal Link(阶段 2 备好,还没启用)  https://<网站>/pair#k=<连接码>&v=2&h=…&lan=…&ts=…&relay=…:参数和 App 链接一样、
+//                          都在 # 后面;装了 App 的 iPhone 由系统交给 App,没装的打开网站上的说明页。路径就是 `/pair`,
+//                          网站本身不是一条路线(只用参数里的几条)
 //   老链接                 http://<ip:端口>/#k=…、https://<中继>/c/<令牌>/#k=…、https://<中继>/?r=<令牌>#k=…、
 //                          静态站 <站>/#r=<中继>&t=<令牌>&k=…;可行性验证时的 gtree://pair?l=<编码后的网页链接>
 // relay 只写主机时是 https,接口在 `https://<主机>/c/<路由令牌>`,令牌由连接码算出(和电脑 tunnel::route_token 一样)。
@@ -129,7 +132,21 @@ export function pairFromPage(origin: string, hash: string, search = ""): Pair | 
   return { key: k, base, relay: relay || undefined, routes, fp: fp && FP.test(fp) ? fp.toLowerCase() : undefined, link };
 }
 
-/** 扫到 / 粘贴的一段文字 → 配对信息。认 App 链接(gtree://pair?…)和网页链接;认不出返回 null。 */
+/** App 链接 / Universal Link 的参数(`?…` 或 `#…`)→ 配对信息:路线只来自 lan / ts / relay 参数。 */
+function pairFromParams(q: string): Pair | null {
+  const k = param(q, "k");
+  if (!k) return null;
+  const routes = v2Routes(q, k);
+  if (!routes.length) return null;
+  const fp = param(q, "h");
+  const first = routes.find((r) => r.kind === "relay") ?? routes[0];
+  return { key: k, base: first.base, relay: first.kind === "relay" || undefined, routes, fp: fp && FP.test(fp) ? fp.toLowerCase() : undefined };
+}
+
+/** Universal Link:`https://<网站>/pair#…`(连接码和路线都在 # 后面,见文件头)。不是这个样子返回 undefined。 */
+const UNIVERSAL = /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/pair\/?(#[^\s]*)$/i;
+
+/** 扫到 / 粘贴的一段文字 → 配对信息。认 App 链接(gtree://pair?…)、Universal Link(https://<网站>/pair#…)和网页链接;认不出返回 null。 */
 export function parsePairLink(text: string): Pair | null {
   const t = text.trim();
   const app = /^gtree:\/\/pair\/?(\?[^\s#]*)/i.exec(t);
@@ -138,14 +155,10 @@ export function parsePairLink(text: string): Pair | null {
     // 可行性验证时的格式:l = 编码后的网页链接
     const l = param(q, "l");
     if (l) return parsePairLink(l);
-    const k = param(q, "k");
-    if (!k) return null;
-    const routes = v2Routes(q, k);
-    if (!routes.length) return null;
-    const fp = param(q, "h");
-    const first = routes.find((r) => r.kind === "relay") ?? routes[0];
-    return { key: k, base: first.base, relay: first.kind === "relay" || undefined, routes, fp: fp && FP.test(fp) ? fp.toLowerCase() : undefined };
+    return pairFromParams(q);
   }
+  const ul = UNIVERSAL.exec(t);
+  if (ul) return pairFromParams(ul[2]);
   const m = /https?:\/\/[^\s#]+#[^\s]*k=[^\s&#]+[^\s]*/.exec(t);
   if (!m) return null;
   const i = m[0].indexOf("#");

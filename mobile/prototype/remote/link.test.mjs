@@ -73,6 +73,16 @@ eq("指纹格式不对就当没有", pick(m.parsePairLink(`gtree://pair?k=${CODE
 eq("地址里塞了怪东西的路线不要", pick(m.parsePairLink(`gtree://pair?k=${CODE}&v=2&lan=evil.com/x&relay=a%20b`)), null);
 eq("认不出:null", [m.parsePairLink("hello"), m.parsePairLink("gtree://pair?v=2&lan=1.2.3.4:5")], [null, null]);
 eq("网页链接 v2 写回地址栏时连 v2 参数一起留", m.linkHash(`#open=x&k=C&v=2&h=${FP}&lan=1.2.3.4:5&relay=r.example`), `#k=C&v=2&h=${FP}&lan=1.2.3.4:5&relay=r.example`);
+// ── Universal Link(阶段 2 备好):https://<网站>/pair#…,参数和 App 链接一样,网站本身不算路线
+eq(
+  "Universal Link:路线只来自参数",
+  pick(m.parsePairLink(`https://dobbylab.com/pair#k=${CODE}&v=2&h=${FP}&lan=192.168.1.5:17353&relay=relay.dobbylab.com`)),
+  { key: CODE, base: `https://relay.dobbylab.com/c/${TOK}`, relay: true, fp: FP, routes: ["lan http://192.168.1.5:17353", `relay https://relay.dobbylab.com/c/${TOK}`] },
+);
+eq("Universal Link:末尾斜杠也认", pick(m.parsePairLink(`https://dobbylab.com/pair/#k=${CODE}&v=2&lan=192.168.1.5:1`))?.routes, ["lan http://192.168.1.5:1"]);
+eq("Universal Link:没有路线参数不认(不把网站当电脑)", m.parsePairLink(`https://dobbylab.com/pair#k=${CODE}`), null);
+eq("Universal Link:连接码在 ? 里不认(会进服务器日志)", m.parsePairLink(`https://dobbylab.com/pair?k=${CODE}&v=2&lan=192.168.1.5:1`), null);
+eq("http 的 /pair 不是 Universal Link,按普通网页链接(页面即电脑)处理", pick(m.parsePairLink(`http://dobbylab.com/pair#k=${CODE}&v=2&lan=192.168.1.5:1`))?.routes, ["lan http://192.168.1.5:1", "lan http://dobbylab.com"]);
 if (fails) {
   console.log(`${fails} 个失败`);
   process.exit(1);
