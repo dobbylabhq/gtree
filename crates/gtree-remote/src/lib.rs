@@ -3,6 +3,7 @@
 //! 只懂 HTTP / WS 与协议,不懂 GPUI:界面进程实现 [`Host`],把终端和「按键回答」接进来;agent 状态由界面
 //! 整份推给 [`Server::set_agents`]。同步线程,不引入 tokio。
 
+pub mod apns;
 pub mod devices;
 pub mod e2e;
 mod files;

@@ -107,6 +107,12 @@ impl HostKey {
         host_fingerprint(&self.public())
     }
 
+    /// 对任意字节签名(iOS App 推送:电脑对发给转发服务的请求签名,见 [`crate::apns`];调用方自己加用途前缀)。
+    pub fn sign_bytes(&self, msg: &[u8]) -> [u8; 64] {
+        use ed25519_dalek::Signer;
+        self.0.sign(msg).to_bytes()
+    }
+
     /// 对这次握手签名:state 里的 `host` 字段。
     pub fn sign(&self, bind: &Binding) -> serde_json::Value {
         use ed25519_dalek::Signer;

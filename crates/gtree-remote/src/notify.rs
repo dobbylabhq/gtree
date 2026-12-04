@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use crate::apns::AppPush;
 use crate::devices::Device;
 use crate::push::Subscription;
 
@@ -139,14 +140,34 @@ impl Notifier {
     }
 }
 
+/// 推给一台设备走哪条路。
+#[derive(Clone, Debug)]
+pub enum Via {
+    /// 网页:电脑直接发 Web Push([`crate::push::send`])
+    Web(Subscription),
+    /// iOS App:经推送转发服务发 APNs([`crate::apns::send`])
+    App(AppPush),
+}
+
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub id: String,
+    pub via: Via,
+}
+
 /// 该发给谁:开了推送、又不在前台的设备。`foreground` 是有可见事件连接的设备 id([`crate::Server::foreground`])。
-pub fn targets(devices: &[Device], foreground: &[String], now: u64) -> Vec<(String, Subscription)> {
+/// 一台设备两种都登记了(不该有,防万一)时走 App;App 的票过期了就退回 Web Push,也没有就不推。
+pub fn targets(devices: &[Device], foreground: &[String], now: u64) -> Vec<Target> {
     devices
         .iter()
         .filter_map(|d| {
-            let sub = d.push.clone()?;
+            let via = match (&d.apns, &d.push) {
+                (Some(a), _) if !a.expired_at(now) => Via::App(a.clone()),
+                (_, Some(sub)) => Via::Web(sub.clone()),
+                _ => return None,
+            };
             let fg = foreground.iter().any(|f| f == &d.id) && now.saturating_sub(d.last_used) <= FG_FRESH;
-            (!fg).then(|| (d.id.clone(), sub))
+            (!fg).then(|| Target { id: d.id.clone(), via })
         })
         .collect()
 }
@@ -216,7 +237,7 @@ mod tests {
         let ua = p256::elliptic_curve::sec1::ToEncodedPoint::to_encoded_point(&ua, false);
         let b = |x: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(x);
         let sub = Subscription::parse(&json!({ "endpoint": format!("https://web.push.apple.com/{id}"), "keys": { "p256dh": b(ua.as_bytes()), "auth": b(&[1u8; 16]) } })).unwrap();
-        Device { id: id.into(), name: "iPhone".into(), allowed_at: 0, last_used, last_via: "relay".into(), push: push.then_some(sub), key: None, no_task: false }
+        Device { id: id.into(), name: "iPhone".into(), allowed_at: 0, last_used, last_via: "relay".into(), push: push.then_some(sub), apns: None, key: None, no_task: false }
     }
 
     #[test]
@@ -226,10 +247,49 @@ mod tests {
         // a 在前台(可见、刚来过请求);d 也有可见连接但两分钟没来请求了(页面被系统挂起)→ 照推
         let fg = vec!["aaaaaaaaaaaaaaaaaaaa".to_string(), "dddddddddddddddddddd".to_string()];
         let t = targets(&devs, &fg, now);
-        assert_eq!(t.iter().map(|(id, _)| &id[..1]).collect::<Vec<_>>(), ["b", "d"]);
-        assert!(t[0].1.endpoint.ends_with("bbbbbbbbbbbbbbbbbbbb"));
+        assert_eq!(t.iter().map(|t| &t.id[..1]).collect::<Vec<_>>(), ["b", "d"]);
+        assert!(matches!(&t[0].via, Via::Web(s) if s.endpoint.ends_with("bbbbbbbbbbbbbbbbbbbb")));
         // 没人在前台:开了推送的都发
         assert_eq!(targets(&devs, &[], now).len(), 3);
+    }
+
+    fn app(ticket: &str, exp: u64) -> AppPush {
+        AppPush::parse(&json!({ "ticket": ticket.repeat(64), "key": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY", "exp": exp })).unwrap()
+    }
+
+    #[test]
+    fn app推送_走转发服务_前台不推_票过期不推_过期了有网页订阅退回网页() {
+        let now = 1_000;
+        let mut a = dev("aaaaaaaaaaaaaaaaaaaa", now - 5, false);
+        a.apns = Some(app("A", now + 100));
+        let mut b = dev("bbbbbbbbbbbbbbbbbbbb", now - 5, false);
+        b.apns = Some(app("B", now)); // 正好到期:不推
+        let mut c = dev("cccccccccccccccccccc", now - 5, true);
+        c.apns = Some(app("C", now - 1)); // 票过期但还有网页订阅
+        let mut d = dev("dddddddddddddddddddd", now - 5, true);
+        d.apns = Some(app("D", now + 100)); // 两种都有:走 App
+        let devs = [a, b, c, d];
+        let t = targets(&devs, &[], now);
+        assert_eq!(t.iter().map(|t| &t.id[..1]).collect::<Vec<_>>(), ["a", "c", "d"]);
+        assert!(matches!(&t[0].via, Via::App(r) if r.ticket.starts_with('A')));
+        assert!(matches!(&t[1].via, Via::Web(_)));
+        assert!(matches!(&t[2].via, Via::App(r) if r.ticket.starts_with('D')));
+        // App 在前台(开着看):不推
+        let t = targets(&devs, &["aaaaaaaaaaaaaaaaaaaa".to_string()], now);
+        assert!(t.iter().all(|t| t.id != "aaaaaaaaaaaaaaaaaaaa"));
+    }
+
+    #[test]
+    fn app推送的内容_和网页同一份_加密后转发服务和苹果看不到() {
+        let texts = PushTexts { permission: |w| format!("{w} 在等你授权"), question: |w| format!("{w} 在问你"), delegate: "委派待批", body: "点开看详情" };
+        let it = &waiting_items(&agents(json!([a("s1", "waiting", "permission", 10)])))[0];
+        let (plain, topic) = payload(it, &texts);
+        let key = [6u8; 32];
+        let e = crate::apns::encrypt(&key, &plain).unwrap();
+        let body = crate::apns::request_body(&"T".repeat(64), 1, Some(&topic), &e);
+        assert!(!body.contains("wt") && !body.contains("等你"), "请求体里只有密文:{body}");
+        assert!(body.contains(&format!("\"collapse\":\"{topic}\"")), "collapse = 网页推送的 topic");
+        assert_eq!(crate::apns::decrypt(&key, &e).unwrap(), plain);
     }
 
     #[test]

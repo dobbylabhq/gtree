@@ -41,6 +41,8 @@ pub struct Device {
     pub last_via: String,
     /// 这台手机交上来的 Web Push 订阅(B13 第 8 步;None = 没开推送)。跟着设备存:移除 / 清空 / 30 天失效时一起没了
     pub push: Option<crate::push::Subscription>,
+    /// iOS App 交上来的推送登记(票 + 转发服务 + 推送密钥,阶段 3;None = 没开)。和 `push` 一样跟着设备存
+    pub apns: Option<crate::apns::AppPush>,
     /// 绑定的公钥(B13 第 5 步)。None = 旧版手机(没签名),下次带签名来时绑定
     pub key: Option<[u8; 32]>,
     /// 电脑上关掉了「能从这台手机新开任务」(B19 第 5 步;默认能,存盘时只记关掉的)
@@ -51,6 +53,11 @@ impl Device {
     /// 旧版:还没绑定钥匙(手机网页 / App 没升级)。设置里标出来,下次连接会自动升级。
     pub fn legacy(&self) -> bool {
         self.key.is_none()
+    }
+
+    /// 开着推送(网页的 Web Push 或 App 的转发服务,哪种都算)。设置里显示「推送已开」用
+    pub fn push_on(&self) -> bool {
+        self.push.is_some() || self.apns.is_some()
     }
 }
 
@@ -249,6 +256,8 @@ impl Devices {
                 last_via: d["last_via"].as_str().unwrap_or("").to_string(),
                 // 读盘时照样校验(文件可能被改过):不合规的订阅当没有
                 push: d.get("push").filter(|p| !p.is_null()).and_then(|p| crate::push::Subscription::parse(p).ok()),
+                // 票过期的读出来就丢掉(转发服务也不认了)
+                apns: d.get("apns").filter(|p| !p.is_null()).and_then(|p| crate::apns::AppPush::parse(p).ok()).filter(|a| !a.expired_at(now)),
                 key: d["key"].as_str().and_then(|k| hex::decode(k).ok()).and_then(|k| k.try_into().ok()),
                 no_task: d["no_task"].as_bool().unwrap_or(false),
             };
@@ -270,6 +279,9 @@ impl Devices {
                 let mut v = serde_json::json!({ "id": d.id, "name": d.name, "allowed_at": d.allowed_at, "last_used": d.last_used, "last_via": d.last_via });
                 if let Some(p) = &d.push {
                     v["push"] = p.to_json();
+                }
+                if let Some(a) = &d.apns {
+                    v["apns"] = a.to_json();
                 }
                 if let Some(k) = &d.key {
                     v["key"] = hex::encode(k).into();
@@ -401,7 +413,7 @@ impl Devices {
         g.pending.retain(|p| p.info.id != id);
         g.denied.retain(|(d, _)| d != id);
         if !g.allowed.iter().any(|d| d.id == id) {
-            g.allowed.push(Device { id: id.to_string(), name: sanitize_name(name), allowed_at: now, last_used: now, last_via: via.to_string(), push: None, key, no_task: false });
+            g.allowed.push(Device { id: id.to_string(), name: sanitize_name(name), allowed_at: now, last_used: now, last_via: via.to_string(), push: None, apns: None, key, no_task: false });
         }
         g.saved_at = now;
         self.save(&g);
@@ -474,6 +486,37 @@ impl Devices {
         }
     }
 
+    /// 存 / 删这台设备的 App 推送登记(只有允许过的设备能存;返回是否找到这台设备)。
+    pub fn set_apns(&self, id: &str, reg: Option<crate::apns::AppPush>) -> bool {
+        let mut g = self.inner.lock().unwrap();
+        let Some(d) = g.allowed.iter_mut().find(|d| d.id == id) else { return false };
+        if d.apns == reg {
+            return true;
+        }
+        d.apns = reg;
+        self.save(&g);
+        true
+    }
+
+    /// 转发服务说票作废了(410):只在登记的还是这张票时才删(期间手机可能已经交了新的)。
+    pub fn drop_apns(&self, id: &str, ticket: &str) {
+        let mut g = self.inner.lock().unwrap();
+        let Some(d) = g.allowed.iter_mut().find(|d| d.id == id) else { return };
+        if d.apns.as_ref().is_some_and(|a| a.ticket == ticket) {
+            d.apns = None;
+            self.save(&g);
+        }
+    }
+
+    pub fn has_apns(&self, id: &str) -> bool {
+        self.inner.lock().unwrap().allowed.iter().any(|d| d.id == id && d.apns.is_some())
+    }
+
+    /// 这台设备 App 推送票的过期时间(手机据此判断要不要续票)
+    pub fn apns_exp(&self, id: &str) -> Option<u64> {
+        self.inner.lock().unwrap().allowed.iter().find(|d| d.id == id).and_then(|d| d.apns.as_ref().map(|a| a.exp))
+    }
+
     /// 这台手机能不能新开任务(没这台设备 = 不能)。
     pub fn can_task(&self, id: &str) -> bool {
         self.inner.lock().unwrap().allowed.iter().any(|d| d.id == id && !d.no_task)
@@ -536,6 +579,71 @@ mod tests {
         std::fs::write(&path, v.to_string()).unwrap();
         assert!(Devices::open(path.clone()).list().iter().all(|x| x.push.is_none()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn app推送登记_存盘读回_按票删_移除清空即删_过期的票读出来就丢() {
+        use base64::Engine as _;
+        let dir = std::env::temp_dir().join(format!("gtree-dev-apns-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("remote-devices.json");
+        let mk = |ticket: &str, exp: u64| {
+            crate::apns::AppPush::parse(&serde_json::json!({
+                "relay": "https://push.example.com", "ticket": ticket,
+                "key": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([6u8; 32]), "exp": exp
+            }))
+            .unwrap()
+        };
+        let far = now() + 20 * 24 * 3600;
+        let reg = mk(&"T".repeat(64), far);
+        let d = Devices::open(path.clone());
+        assert!(!d.set_apns(A, Some(reg.clone())), "没允许过的设备存不了");
+        d.allow(A, "iPhone", "relay");
+        d.allow(B, "iPad", "relay");
+        assert!(d.set_apns(A, Some(reg.clone())));
+        assert!(d.has_apns(A) && !d.has_apns(B));
+        assert_eq!(d.apns_exp(A), Some(far));
+        let a = d.list().into_iter().find(|x| x.id == A).unwrap();
+        assert!(a.push_on() && a.push.is_none(), "App 推送也算「推送已开」");
+        // 读回来还在、推送密钥也在(写盘的文件权限 600,同设备表)
+        let d2 = Devices::open(path.clone());
+        assert_eq!(d2.list().iter().find(|x| x.id == A).unwrap().apns.as_ref(), Some(&reg));
+        // 转发服务说作废:票对得上才删(手机可能已经换了新票)
+        d2.drop_apns(A, &"U".repeat(64));
+        assert!(d2.has_apns(A));
+        d2.drop_apns(A, &"T".repeat(64));
+        assert!(!d2.has_apns(A));
+        // 过期的票读出来就丢
+        d2.set_apns(A, Some(mk(&"V".repeat(64), now() - 1)));
+        assert!(Devices::open(path.clone()).list().iter().all(|x| x.apns.is_none()));
+        // 移除设备 / 清空(换连接码):票一起没了
+        let d3 = Devices::open(path.clone());
+        d3.set_apns(A, Some(reg.clone()));
+        d3.set_apns(B, Some(reg.clone()));
+        d3.remove(A);
+        assert!(!d3.has_apns(A) && d3.has_apns(B));
+        d3.clear();
+        assert!(!d3.has_apns(B));
+        assert!(Devices::open(path.clone()).list().is_empty());
+        // 文件里被改坏的登记(转发服务换成内网地址)读出来当没有
+        let d4 = Devices::open(path.clone());
+        d4.allow(A, "iPhone", "relay");
+        d4.set_apns(A, Some(reg));
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["devices"][0]["apns"]["relay"] = serde_json::json!("https://10.0.0.1");
+        std::fs::write(&path, v.to_string()).unwrap();
+        assert!(Devices::open(path.clone()).list().iter().all(|x| x.apns.is_none()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn app推送登记_设备三十天没用失效时一起没了() {
+        let d = Devices::in_memory();
+        d.allow_at(A, "iPhone", "relay", 1_000);
+        let reg = crate::apns::AppPush::parse(&serde_json::json!({ "ticket": "T".repeat(64), "key": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY", "exp": u64::MAX / 2 })).unwrap();
+        d.set_apns(A, Some(reg));
+        assert_eq!(d.list_at(1_000).len(), 1);
+        assert!(d.list_at(1_000 + IDLE_EXPIRE + 1).is_empty(), "设置列表和推送目标都从 list 来,30 天没用的不再推");
     }
 
     #[test]

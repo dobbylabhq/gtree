@@ -640,15 +640,50 @@ fn api_task(sh: &Arc<Shared>, mut stream: TcpStream, req: &Request, dev: Option<
     }
 }
 
-/// `GET /api/push` → `{ key, on }`(电脑的 VAPID 公钥、这台手机开没开);`POST /api/push { sub }` 存订阅,`{ sub: null }` 关掉。
-/// 订阅按设备存(设备表里),所以要知道是哪台设备 —— 只在设备配对开着时可用。
+/// 推送登记(按设备存在设备表里,所以要知道是哪台设备 —— 只在设备配对开着时可用)。网页和 App 两种,互不影响:
+///
+/// - `GET /api/push` → `{ key, on, apns, apns_exp, host }`:`key` 是电脑的 VAPID 公钥(网页订阅用,没有为 null)、`on` 网页订阅开没开;
+///   `apns` App 推送开没开、`apns_exp` 票的过期时间(手机据此续票)、`host` 电脑 Ed25519 公钥的 base64url(App 去转发服务注册时报它)。
+///   两种都提供不了(电脑没有 VAPID 密钥也没有身份)→ 501。
+/// - `POST /api/push { sub }`:网页存 Web Push 订阅,`{ sub: null }` 关掉。
+/// - `POST /api/push { apns: { relay?, ticket, key, exp } }`:App 存推送登记(票 + 签它的转发服务 + 推送密钥),`{ apns: null }` 关掉。
 fn api_push(sh: &Arc<Shared>, mut stream: TcpStream, req: &Request, dev: Option<&str>) {
-    let Some(key) = sh.push_key.as_deref() else { return err(&mut stream, 501, "push_unavailable") };
+    use base64::Engine as _;
+    if sh.push_key.is_none() && sh.host_key.is_none() {
+        return err(&mut stream, 501, "push_unavailable");
+    }
     let Some(dev) = dev else { return err(&mut stream, 403, "device_required") };
+    let state = |sh: &Arc<Shared>| {
+        let host = sh.host_key.as_ref().map(|h| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(h.public()));
+        json!({ "key": sh.push_key, "on": sh.devices.has_push(dev), "apns": sh.devices.has_apns(dev), "apns_exp": sh.devices.apns_exp(dev), "host": host })
+    };
     if req.method == "GET" {
-        return http::respond_json(&mut stream, 200, &json!({ "key": key, "on": sh.devices.has_push(dev) }));
+        return http::respond_json(&mut stream, 200, &state(sh));
     }
     let Ok(v) = serde_json::from_slice::<Value>(&req.body) else { return err(&mut stream, 400, "bad_json") };
+    if let Some(a) = v.get("apns") {
+        // 推送请求要电脑身份签名:没有身份就做不了
+        if sh.host_key.is_none() {
+            return err(&mut stream, 501, "apns_unavailable");
+        }
+        let reg = match a {
+            Value::Null => None,
+            a => match crate::apns::AppPush::parse(a) {
+                // 票已过期 / 过期时间离谱(超过 31 天)的不收:转发服务不会认,存了也推不出去
+                Ok(r) if !r.expired_at(crate::devices::now()) && r.exp <= crate::devices::now() + crate::apns::MAX_TICKET_TTL => Some(r),
+                _ => return err(&mut stream, 400, "bad_apns"),
+            },
+        };
+        if !sh.devices.set_apns(dev, reg) {
+            return err(&mut stream, 403, "device_required");
+        }
+        let mut out = state(sh);
+        out["ok"] = json!(true);
+        return http::respond_json(&mut stream, 200, &out);
+    }
+    if sh.push_key.is_none() {
+        return err(&mut stream, 501, "push_unavailable");
+    }
     let sub = match v.get("sub") {
         None => return err(&mut stream, 400, "missing_field"),
         Some(Value::Null) => None,
@@ -2024,6 +2059,76 @@ mod tests {
         e2e_send(&mut ws, &mut ch, json!({ "t": "hello", "device": dev, "name": "iPhone" }));
         e2e_recv(&mut ws, &mut ch);
         assert_eq!(e2e_get(&mut ws, &mut ch, "r1", "/api/push").0, 501);
+    }
+
+    #[test]
+    fn 推送_app交票_校验_按设备存_和网页订阅互不影响_移除设备即删() {
+        use base64::Engine;
+        let b64 = |x: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(x);
+        let devices = Arc::new(Devices::in_memory());
+        let mut cfg = Config::new("127.0.0.1:0".parse().unwrap(), TOKEN.into());
+        cfg.devices = Some(devices.clone());
+        cfg.require_device = true;
+        cfg.require_e2e = true;
+        // 没有 VAPID 公钥(网页推送不可用),只有电脑身份:App 推送照样能开
+        let host = Arc::new(crate::ident::HostKey::from_seed([5; 32]));
+        cfg.host_key = Some(host.clone());
+        let srv = Server::start(cfg, Arc::new(FakeHost(Log::default(), Default::default(), Default::default()))).unwrap();
+        let dev = "kkkkkkkkkkkkkkkkkkkkkkkk";
+        devices.allow(dev, "iPhone", "relay");
+        let (mut ws, mut ch) = e2e_connect(srv.addr(), TOKEN);
+        e2e_send(&mut ws, &mut ch, json!({ "t": "hello", "device": dev, "name": "iPhone" }));
+        assert_eq!(e2e_recv(&mut ws, &mut ch)["state"], "allowed");
+        let (s, b) = e2e_get(&mut ws, &mut ch, "r1", "/api/push");
+        assert_eq!(s, 200);
+        assert_eq!((b["key"].clone(), b["apns"].as_bool(), b["apns_exp"].clone()), (Value::Null, Some(false), Value::Null));
+        assert_eq!(b["host"].as_str(), Some(b64(&host.public()).as_str()), "App 去转发服务注册时报的电脑公钥");
+        let exp = crate::devices::now() + 30 * 24 * 3600;
+        let reg = |relay: &str, exp: u64| json!({ "relay": relay, "ticket": "T".repeat(300), "key": b64(&[9u8; 32]), "exp": exp });
+        // 不合规的都拒:转发服务地址是内网 / http、票已过期、过期时间离谱、缺字段
+        for (i, bad) in [reg("https://10.0.0.2", exp), reg("http://push.example.com", exp), reg("https://push.example.com", 5), reg("https://push.example.com", exp + 365 * 24 * 3600), json!({ "ticket": "x" })].into_iter().enumerate() {
+            let (s, b) = e2e_post(&mut ws, &mut ch, &format!("b{i}"), "/api/push", json!({ "apns": bad }));
+            assert_eq!((s, b["error"].as_str()), (400, Some("bad_apns")));
+        }
+        assert!(!devices.has_apns(dev));
+        // 网页订阅那条路:没有 VAPID 公钥时照旧说不支持
+        assert_eq!(e2e_post(&mut ws, &mut ch, "w1", "/api/push", json!({ "sub": null })).0, 501);
+        // 存上
+        let (s, b) = e2e_post(&mut ws, &mut ch, "r2", "/api/push", json!({ "apns": reg("https://push.example.com/", exp) }));
+        assert_eq!((s, b["ok"].as_bool(), b["apns"].as_bool(), b["apns_exp"].as_u64()), (200, Some(true), Some(true), Some(exp)));
+        let d = devices.list().into_iter().find(|d| d.id == dev).unwrap();
+        let a = d.apns.as_ref().unwrap();
+        assert_eq!((a.relay.as_str(), a.exp), ("https://push.example.com", exp));
+        assert!(d.push.is_none() && d.push_on());
+        assert_eq!(e2e_get(&mut ws, &mut ch, "r3", "/api/push").1["apns"], true);
+        // 关掉
+        assert_eq!(e2e_post(&mut ws, &mut ch, "r4", "/api/push", json!({ "apns": null })).1["apns"], false);
+        assert!(!devices.has_apns(dev));
+        // 再开,然后在电脑上移除设备:票跟着没了
+        e2e_post(&mut ws, &mut ch, "r5", "/api/push", json!({ "apns": reg("https://push.example.com", exp) }));
+        assert!(devices.has_apns(dev));
+        devices.remove(dev);
+        assert!(!devices.has_apns(dev));
+    }
+
+    #[test]
+    fn 推送_没有电脑身份时app推送说不支持() {
+        let devices = Arc::new(Devices::in_memory());
+        let mut cfg = Config::new("127.0.0.1:0".parse().unwrap(), TOKEN.into());
+        cfg.devices = Some(devices.clone());
+        cfg.require_device = true;
+        cfg.require_e2e = true;
+        cfg.push_key = Some("BPUBKEY".into());
+        let srv = Server::start(cfg, Arc::new(FakeHost(Log::default(), Default::default(), Default::default()))).unwrap();
+        let dev = "llllllllllllllllllllllll";
+        devices.allow(dev, "iPhone", "relay");
+        let (mut ws, mut ch) = e2e_connect(srv.addr(), TOKEN);
+        e2e_send(&mut ws, &mut ch, json!({ "t": "hello", "device": dev, "name": "iPhone" }));
+        e2e_recv(&mut ws, &mut ch);
+        let (s, b) = e2e_get(&mut ws, &mut ch, "r1", "/api/push");
+        assert_eq!((s, b["host"].clone(), b["key"].as_str()), (200, Value::Null, Some("BPUBKEY")));
+        let (s, b) = e2e_post(&mut ws, &mut ch, "r2", "/api/push", json!({ "apns": null }));
+        assert_eq!((s, b["error"].as_str()), (501, Some("apns_unavailable")));
     }
 
     /// 新手机的握手:msg1 里放对 ns 的承诺,返回 (ws, 通道, ns)。
