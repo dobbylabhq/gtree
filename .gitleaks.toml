@@ -3,5 +3,9 @@
 useDefault = true
 
 [allowlist]
-description = "fixed test vectors derived from dummy seeds (0x11.., 0x77..), not real keys"
-paths = ['''(^|/)mobile/prototype/remote/ident-vectors\.json$''']
+description = "fixed test vectors from dummy seeds, keys generated at test time, and comments that only name the PEM header"
+paths = [
+  '''(^|/)mobile/prototype/remote/ident-vectors\.json$''',
+  '''(^|/)push-relay/test/''',
+  '''(^|/)push-relay/src/jwt\.ts$''',
+]
