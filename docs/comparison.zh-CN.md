@@ -19,7 +19,7 @@ gtree 和其他运行 AI 编程 agent 的工具相比如何。其他产品的信
 | 撤销任意一轮 | ✅ 每轮存检查点,可恢复 | 未找到 | ✅ 回退 / 检查点回滚 | 未找到 | 未找到 | 未找到 |
 | agent 等你时的待处理 / 通知 | ✅ 待处理列表、系统通知、Dock 角标、手机推送 | ✅ 铃铛、Dock 角标、手机 | ✅ 手机推送、实时活动 | 部分:编排方会收到通知;推送 ? | ✅ | ✅ 富通知 |
 | **同一个会话:电脑上是真终端,手机上是聊天视图** | ✅ | 部分:聊天 / 终端可切换 | 各端都是聊天线程 | ? | 各端都是终端 | 各端都是终端 |
-| 远程机器 / SSH | ❌ 只在本机 Mac | ✅ SSH、远程服务器、云 VM | ✅ SSH、关联的机器 | ✅ SSH、远程守护进程、Docker | ✅ 一个窗口管多台 SSH 机器 | ✅ Rex Server、SSH、Tailscale |
+| 远程机器 / SSH | 🚧 开发中:在自己的几台电脑之间派活,以及 24 小时在线的云电脑(gtree Cloud) | ✅ SSH、远程服务器、云 VM | ✅ SSH、关联的机器 | ✅ SSH、远程守护进程、Docker | ✅ 一个窗口管多台 SSH 机器 | ✅ Rex Server、SSH、Tailscale |
 | Git:diff / 提交 / PR | ✅ 完整客户端:提交图、暂存、部分提交、冲突、MR | ✅ diff、提交与 PR 草稿、CI 反馈 | ✅ diff、提交、推送、PR 审阅、issue | ✅ diff、提交、PR | 未找到 | 未找到 |
 | 在 AI 的 diff 上逐行批注、发回给 agent | ❌ 还没有 | ✅ | ✅ | ? | 未找到 | 未找到 |
 
@@ -33,7 +33,7 @@ gtree 和其他运行 AI 编程 agent 的工具相比如何。其他产品的信
 
 - **支持的 agent 更多。** Orca 能跑任何 CLI agent;T3 Code、Paseo、Herdr 列出 9 到 30 个，另外还支持 ACP。gtree 目前深度接入三个(Claude Code、Codex、Antigravity),通过接入框架继续增加。
 - **平台更多。** Orca、T3 Code、Paseo、Herdr 都支持 Windows 和 Linux。gtree 只支持 Apple 芯片的 macOS。
-- **远程机器。** 其余五个都能驱动别的机器上的 agent(SSH、远程服务器;Orca 还能用云 VM)。gtree 只在本机 Mac 上跑 agent。
+- **远程机器(眼下)。** 其余五个现在就能驱动别的机器上的 agent(SSH、远程服务器;Orca 还能用云 VM)。gtree 目前只在本机 Mac 上跑 agent;在自己的几台电脑之间派活、24 小时在线的云电脑正在开发。
 - **应用商店里的原生手机 App。** Orca、T3 Code、Paseo、Herdr 都有 iOS 和 Android App,Rex 有 iOS App。gtree 目前用手机网页,iOS App 还在测试。
 - **审阅 AI 的 diff。** Orca 和 T3 Code 能在 diff 的行上写批注，再一次性发回给 agent。gtree 还没有这个功能。
 - **桌面之外。** Orca 的机器人能从 Slack、Linear、GitHub 接活。T3 Code 能盯着 PR,检查失败时叫醒 agent。Paseo 有 SDK 和 Docker 镜像。Herdr 和 Rex 在你断开后会话照样跑,Herdr 退出 App 后也照样跑。

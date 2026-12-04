@@ -19,7 +19,7 @@ How gtree lines up against other tools for running AI coding agents. Competitor 
 | Undo any agent turn | ✅ checkpoint per turn, restore | Not found | ✅ rewind / checkpoint rollback | Not found | Not found | Not found |
 | Inbox / alerts when an agent waits on you | ✅ inbox, native alerts, Dock badge, phone push | ✅ bell, Dock badge, phone | ✅ phone push, Live Activities | Partial: orchestrator is notified; push ? | ✅ | ✅ rich notifications |
 | **Same live session: real terminal on desktop, chat view on phone** | ✅ | Partial: chat or terminal, switchable | Chat threads on every client | ? | Terminal on every client | Terminal on every client |
-| Remote machines / SSH | ❌ local Mac only | ✅ SSH, remote server, cloud VM | ✅ SSH, linked machines | ✅ SSH, remote daemon, Docker | ✅ SSH machines in one window | ✅ Rex Server, SSH, Tailscale |
+| Remote machines / SSH | 🚧 in development: delegate across your own computers, and an always-on cloud machine (gtree Cloud) | ✅ SSH, remote server, cloud VM | ✅ SSH, linked machines | ✅ SSH, remote daemon, Docker | ✅ SSH machines in one window | ✅ Rex Server, SSH, Tailscale |
 | Git: diff / commit / PR | ✅ full client: graph, staging, partial commits, conflicts, MRs | ✅ diff, commit + PR drafts, CI feedback | ✅ diff, commit, push, PR review, issues | ✅ diffs, commits, PRs | Not found | Not found |
 | Line comments on AI diffs, sent back to the agent | ❌ not yet | ✅ | ✅ | ? | Not found | Not found |
 
@@ -33,7 +33,7 @@ How gtree lines up against other tools for running AI coding agents. Competitor 
 
 - **More agents today.** Orca runs any CLI agent; T3 Code, Paseo and Herdr list 9 to 30 agents plus ACP. gtree supports three (Claude Code, Codex, Antigravity) with deep integration, and adds more through its provider framework.
 - **More platforms.** Orca, T3 Code, Paseo and Herdr run on Windows and Linux. gtree is macOS on Apple Silicon only.
-- **Remote machines.** All five can drive agents on other machines (SSH, remote servers; Orca also cloud VMs). gtree runs agents on the local Mac only.
+- **Remote machines, today.** All five can already drive agents on other machines (SSH, remote servers; Orca also cloud VMs). gtree runs agents on the local Mac for now; working across your own computers and an always-on cloud machine are in development.
 - **Native phone apps in the stores.** Orca, T3 Code, Paseo and Herdr ship iOS and Android apps; Rex ships iOS. gtree uses a phone web app today, and its iOS app is still in testing.
 - **Reviewing AI diffs.** Orca and T3 Code let you comment on diff lines and send the batch back to the agent. gtree does not have this yet.
 - **Beyond the desktop.** Orca bots take tasks from Slack, Linear and GitHub. T3 Code can watch a PR and wake the agent on failed checks. Paseo has an SDK and Docker images. Herdr and Rex keep sessions running after you detach, and Herdr also after you quit the app.
