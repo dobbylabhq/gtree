@@ -6,7 +6,6 @@
 // 没量过的按平均估;看得见的区域上面有块变高 / 变矮时补偿 scrollTop,画面不跳。
 // 停在底部 = 跟随:告诉电脑推实时变化;往上翻 = 不跟随,电脑只说「多了几行」,这里显示「↓ 新内容」。
 import type { Terminal } from "@xterm/xterm";
-import { termT } from "./i18n";
 
 export const BLOCK = 256;
 
@@ -160,7 +159,6 @@ export class Timeline {
   private fps = new Map<number, string>();
   anchors: number[] = [];
   private alt = false;
-  private preRemote = false;
   /** 拿到的行:块号 → 这块的行(没拿到的是 undefined) */
   private data = new Map<number, (Line | undefined)[]>();
   /** 已经量过的块高 */
@@ -175,15 +173,10 @@ export class Timeline {
   /** 不跟随期间电脑说一共多少行了 */
   private remoteTotal = 0;
   private queued = false;
-  private note: HTMLElement;
   /** 从这一行起的历史此刻也在实时区里(屏幕变高时被拉回去的):先藏起来,不然同一行出现两次 */
   private onScreenFrom = Infinity;
 
   constructor(private d: TimelineDeps) {
-    this.note = document.createElement("div");
-    this.note.className = "note";
-    this.note.hidden = true;
-    d.hist.appendChild(this.note);
     d.scroller.addEventListener("scroll", () => this.onScroll(), { passive: true });
     d.pill.addEventListener("pointerup", (e) => {
       e.preventDefault();
@@ -211,14 +204,10 @@ export class Timeline {
   private heightOf(i: number): number {
     return this.heights.get(i) ?? this.blockLines(i) * this.avgLineH();
   }
-  /** 历史区顶上的提示(备用屏时)占的高度 */
-  private noteH(): number {
-    return this.note.hidden ? 0 : this.note.offsetHeight;
-  }
   /** 每块的顶(相对历史区) */
   private tops(): Map<number, number> {
     const m = new Map<number, number>();
-    let y = this.noteH();
+    let y = 0;
     for (let i = this.first; i <= this.lastBlock(); i++) {
       m.set(i, y);
       y += this.heightOf(i);
@@ -254,9 +243,7 @@ export class Timeline {
     this.remoteTotal = m.total;
     m.fps.forEach((fp, k) => this.fps.set(m.first + k, fp));
     this.anchors = m.anchors.slice();
-    this.preRemote = !!m.pre_remote;
-    this.alt = !m.alt;
-    this.setAlt(m.alt);
+    this.alt = !!m.alt;
     this.onScreenFrom = m.shown ?? Infinity;
     this.put(m.tail_from, m.tail);
     this.d.term.reset();
@@ -274,7 +261,7 @@ export class Timeline {
   }
 
   live(m: TlLive) {
-    this.setAlt(m.alt);
+    this.alt = !!m.alt;
     if (m.shown !== undefined) this.setShown(m.shown);
     if (m.fps && m.fps_from !== undefined) m.fps.forEach((fp, k) => this.fps.set(m.fps_from! + k, fp));
     if (m.anchors) for (const a of m.anchors) if (!this.anchors.includes(a)) this.anchors.push(a);
@@ -321,16 +308,9 @@ export class Timeline {
     this.layout(this.following);
   }
 
-  private setAlt(alt: boolean) {
-    if (alt === this.alt && !this.note.hidden === alt) return;
-    this.alt = alt;
-    this.note.hidden = !alt;
-    this.note.textContent = alt ? (this.preRemote ? termT().notePreRemote : termT().noteAlt) : "";
-  }
-
-  /** 换了界面语言:重填顶上的提示。 */
-  relang() {
-    if (this.alt) this.note.textContent = this.preRemote ? termT().notePreRemote : termT().noteAlt;
+  /** 程序此刻占着整屏(全屏界面):它的历史不进这里的历史区。以前历史区顶上常驻一句说明,现在只在往上翻却翻不到时短暂提示一次(page.ts)。 */
+  get fullScreen(): boolean {
+    return this.alt;
   }
 
   // ───────── 滚动与跟随 ─────────

@@ -1,4 +1,5 @@
-// 轻提示:一行字(可带一张小图),从底部浮上来,2 秒后自己消失。整个 App 共用一个,挂在根上。
+// 轻提示:一句话(最多两行,可带一张小图),从底部浮上来,2 秒后自己消失(长的一句多留一会儿)。整个 App 共用一个,挂在根上。
+// 浮在内容上面,不把下面的东西往下推;文案仍按一行能看懂来写,两行只是兜底。
 import { createMotion, Image, signal, Text, View } from "nsh";
 import type { ImageAsset } from "nsh";
 import { Icon } from "./kit";
@@ -18,7 +19,9 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 export function toast(text: string, opts: { icon?: IconName; images?: (string | ImageAsset)[]; ms?: number } = {}) {
   current.set({ id: ++seq, text, icon: opts.icon, images: opts.images });
   if (timer) clearTimeout(timer);
-  timer = setTimeout(() => current.set(null), opts.ms ?? 2200);
+  // 长句(大概要折成两行的)多留一会儿,来得及读完
+  const min = text.length > 22 ? 3800 : 2200;
+  timer = setTimeout(() => current.set(null), Math.max(opts.ms ?? 0, min));
 }
 
 /** 根上放一个;`dark` 时用在看图器这种黑底上。 */
@@ -35,7 +38,7 @@ export function ToastHost() {
 function ToastPill(props: { msg: ToastMsg }) {
   const m = createMotion({ enter: "fadeInUp", duration: 220 });
   return (
-    <View testID="toast" class="max-w-[320px] flex-row items-center gap-2 rounded-full bg-primary py-2 pl-3 pr-4 shadow-lg" style={m.style}>
+    <View testID="toast" class="mx-4 max-w-[340px] flex-row items-center gap-2 rounded-[20px] bg-primary py-2 pl-3 pr-4 shadow-lg" style={m.style}>
       <If when={props.msg.images?.length}>
         <View class="flex-row">
           <Each of={(props.msg.images ?? []).slice(0, 3)}>
@@ -48,7 +51,7 @@ function ToastPill(props: { msg: ToastMsg }) {
       <If when={props.msg.images?.length ? undefined : props.msg.icon}>
         {(icon) => <Icon name={icon()} size={16} color="primary-foreground" />}
       </If>
-      <Text class="truncate text-sm font-medium text-primary-foreground">{props.msg.text}</Text>
+      <Text class="line-clamp-2 shrink text-sm leading-5 font-medium text-primary-foreground">{props.msg.text}</Text>
     </View>
   );
 }

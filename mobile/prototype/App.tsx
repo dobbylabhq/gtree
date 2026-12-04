@@ -2,12 +2,13 @@
 import { createAnimatedValue, createMotion, effect, lifecycle, mount, signal, Text, View } from "nsh";
 import { Button, NavPage, NavStack } from "nsh/base";
 import { nav } from "./nav";
+import { openAgent } from "./pages/open";
 import { AllAgentsTab } from "./pages/AllAgents";
 import { ChangesPage, DiffPage } from "./pages/Changes";
 import { ConflictPage } from "./pages/Conflict";
 import { SettingsTab } from "./pages/Settings";
 import { SimulatorPage } from "./pages/Simulator";
-import { TerminalPage } from "./pages/Terminal";
+import { LazyTerminalPage } from "./pages/lazy";
 import { ChatPage } from "./pages/Chat";
 import { NewTaskSheet } from "./pages/NewTask";
 import { WaitingTab } from "./pages/Waiting";
@@ -53,7 +54,7 @@ function openBanner(kind: BannerKind) {
     nav.popToRoot();
     setTab(0);
     bringToFront("pricing");
-  } else nav.push({ name: "terminal", id: "pricing" });
+  } else openAgent(agentById("pricing"));
 }
 
 function Home() {
@@ -181,13 +182,14 @@ function ReconnectHint() {
       <Button
         testID="reconnecting"
         onPress={() => connReasons().length && whyOpen.set(!whyOpen())}
-        class="mt-1 flex-row items-center gap-1.5 rounded-full bg-muted px-3 py-1 shadow-sm"
+        class="mx-4 mt-1 max-w-[340px] flex-row items-center gap-1.5 rounded-2xl bg-muted px-3 py-1 shadow-sm"
       >
         <View class="size-1.5 rounded-full bg-ai" />
-        <Text maxFontSizeMultiplier={1.2} class="text-xs text-muted-foreground">{t().home.reconnecting}</Text>
-        <If when={connReasons().length > 0}>
-          <Text maxFontSizeMultiplier={1.2} class="text-xs font-semibold text-foreground">· {t().remote.whyTap}</Text>
-        </If>
+        {/* 最多两行(以前一行截断,长的语言看不全) */}
+        <Text maxFontSizeMultiplier={1.2} class="line-clamp-2 shrink text-xs leading-4 text-muted-foreground">
+          {t().home.reconnecting}
+          <Text class="font-semibold text-foreground">{connReasons().length > 0 ? ` · ${t().remote.whyTap}` : ""}</Text>
+        </Text>
       </Button>
       <If when={whyOpen() && connReasons().length > 0}>
         <View testID="reconnect-reason" class="mx-6 mt-1.5 max-w-[340px] gap-1.5 rounded-xl bg-muted px-3 py-2 shadow-sm">
@@ -212,9 +214,9 @@ function RouteNote() {
   const m = createMotion({ enter: "fadeIn", duration: 200 });
   return (
     <View class="absolute inset-x-0 top-0 items-center pt-[env(safe-area-inset-top)]" style={{ pointerEvents: "none", zIndex: 79 }}>
-      <View testID="route-note" class="mt-1 flex-row items-center gap-1.5 rounded-full bg-muted px-3 py-1 shadow-sm" style={m.style}>
+      <View testID="route-note" class="mx-4 mt-1 max-w-[340px] flex-row items-center gap-1.5 rounded-2xl bg-muted px-3 py-1 shadow-sm" style={m.style}>
         <View class="size-1.5 rounded-full bg-muted-foreground" />
-        <Text maxFontSizeMultiplier={1.2} class="text-xs text-muted-foreground">{routeNote()}</Text>
+        <Text maxFontSizeMultiplier={1.2} class="line-clamp-2 shrink text-xs leading-4 text-muted-foreground">{routeNote()}</Text>
       </View>
     </View>
   );
@@ -261,7 +263,7 @@ function Main() {
             case "chat":
               return <ChatPage id={route.id} />;
             case "terminal":
-              return <TerminalPage id={route.id} />;
+              return <LazyTerminalPage id={route.id} />;
             case "changes":
               return <ChangesPage id={route.id} />;
             case "diff":

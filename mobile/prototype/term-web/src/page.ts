@@ -538,7 +538,6 @@ const ownbar = $("ownbar");
 applyStatic();
 onLangChange(() => {
   renderOwnbar();
-  tl.relang();
 });
 /** 电脑认 own(新版):显示开关,默认按电脑的尺寸看 */
 let ownKnown = false;
@@ -845,6 +844,14 @@ host.addEventListener("touchstart", (e) => {
   }, 450);
 }, opts);
 
+/** 全屏程序(不收滚轮的那种)里往上翻:翻不到它更早的内容,说一次就够(以前历史区顶上常驻一句「备用屏」的说明) */
+let fullHinted = false;
+function hintFullScreen(dy: number) {
+  if (fullHinted || dy < 40 || !tl.on || !tl.fullScreen || mouseOn() || scroller.scrollTop > 0) return;
+  fullHinted = true;
+  flashToast(termT().fullScreenHint, 3000);
+}
+
 host.addEventListener("touchmove", (e) => {
   if (!nativeScroll || g === "pinch" || e.touches.length >= 2) e.preventDefault();
   e.stopPropagation();
@@ -858,6 +865,7 @@ host.addEventListener("touchmove", (e) => {
     clearTimeout(pressTimer);
     g = "scroll";
   }
+  if (g === "scroll") hintFullScreen(t.clientY - sy);
   if (nativeScroll) return;
   // 按电脑尺寸放大看时:程序要鼠标(滚动转成滚轮发给它),横向的拖动还是自己平移
   if (mirror && g === "scroll") scroller.scrollLeft -= t.clientX - lx;
@@ -1071,11 +1079,11 @@ document.addEventListener("visibilitychange", () => {
 });
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-function flashToast(s: string) {
+function flashToast(s: string, ms = 1300) {
   toast.textContent = s;
   toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toast.hidden = true), 1300);
+  toastTimer = setTimeout(() => (toast.hidden = true), ms);
 }
 
 // ───────────── app → 页面 ─────────────

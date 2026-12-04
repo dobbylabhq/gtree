@@ -100,7 +100,6 @@ body.tl #hist { display: block; }
 #hist .blk > div { width: var(--tl-w, auto); min-height: var(--tl-lh, 14px); }
 /* 还没拿到的行:淡淡的骨架条 */
 #hist .skl::before { content: ""; display: inline-block; width: 40%; height: 40%; vertical-align: middle; border-radius: 3px; background: var(--term-raised); }
-#hist .note { padding: 10px 12px; font: 13px/1.5 -apple-system, system-ui, sans-serif; color: var(--term-dim); }
 body.tl #term { flex: none; touch-action: pan-y; padding-top: 0; }
 #hist .hid { display: none; }
 #hist i { font-style: inherit; display: inline-block; text-align: center; overflow: visible; }
@@ -266,11 +265,20 @@ body.busy #bar [data-k].cc { border-color: var(--warn); color: var(--warn); }
   left: 50%;
   bottom: 70px;
   transform: translateX(-50%);
+  /* 最多两行(长的提示以前一行写不下就被截掉) */
+  width: max-content;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
   padding: 7px 12px;
-  border-radius: 999px;
+  border-radius: 14px;
   background: var(--term-raised);
   color: var(--term-fg);
-  font: 12px/1 -apple-system, system-ui, sans-serif;
+  font: 12px/1.4 -apple-system, system-ui, sans-serif;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   pointer-events: none;
   z-index: 6;
 }

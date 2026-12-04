@@ -7,6 +7,8 @@ export interface Text {
   // ── 终端页外壳 ──
   /** 页头:没有 worktree 名时 */
   title: string;
+  /** 终端页的代码没取到(网页版按需下载,断网时) */
+  loadFailed: string;
   /** 会话不在 gtree 手里 */
   notInGtree: string;
   /** 列表里已经没有它了 */
@@ -55,9 +57,8 @@ export interface Text {
   copyFail: string;
   /** 尺寸归谁(顶上那条) */
   own: { desk: string; use: string; phone: string; back: string; wait: string; lost: string };
-  /** 历史区顶上的提示(备用屏时) */
-  noteAlt: string;
-  notePreRemote: string;
+  /** 全屏程序里往上翻、翻不到更早的内容时短暂提示一次 */
+  fullScreenHint: string;
   // ── 演示终端(假的 Claude Code 输出)──
   demo: {
     verbs: string[];
@@ -85,6 +86,7 @@ export interface Text {
 
 export const en: Text = {
   title: "Terminal",
+  loadFailed: "The terminal didn't load. Go back and try again",
   notInGtree: "This session runs in another terminal, not in gtree. The phone can only show its status.",
   ended: "Ended",
   sendPhoto: "Send it a photo",
@@ -130,9 +132,7 @@ export const en: Text = {
     wait: "Switching…",
     lost: "Back to the computer's size",
   },
-  noteAlt: "This program is in full-screen mode (alternate screen), so its history can't be scrolled here. It will be once it leaves full screen.",
-  notePreRemote:
-    "This Claude Code session was started before remote access was turned on, so its history can't be scrolled on the phone while it's full screen. Reopen the session (new, or resume this one) to get scrollable history.",
+  fullScreenHint: "It's in full-screen mode, so you can't scroll back here. You can once it leaves full screen.",
   demo: {
     verbs: ["Thinking", "Pondering", "Compiling", "Checking", "Tidying"],
     interrupt: "esc to interrupt",
@@ -159,6 +159,7 @@ export const en: Text = {
 
 export const ja: Text = {
   title: "ターミナル",
+  loadFailed: "ターミナルを読み込めませんでした。戻ってもう一度お試しください",
   notInGtree: "このセッションは別のターミナルで動いていて、gtree の管理外です。スマホでは状態だけ見られます。",
   ended: "終了",
   sendPhoto: "画像を送る",
@@ -204,9 +205,7 @@ export const ja: Text = {
     wait: "切り替え中…",
     lost: "パソコンのサイズに戻りました",
   },
-  noteAlt: "プログラムが全画面表示中(代替スクリーン)のため、上にスクロールしても履歴は見られません。全画面を抜けると見られます。",
-  notePreRemote:
-    "この Claude Code セッションはリモートアクセスを有効にする前に起動されたため、全画面表示中はスマホで履歴を見られません。セッションを開き直す(新規、またはこのセッションを再開)と見られるようになります。",
+  fullScreenHint: "全画面表示中のため、ここでは前の内容をさかのぼれません。全画面を抜けると見られます。",
   demo: {
     verbs: ["考え中", "検討中", "コンパイル中", "確認中", "整理中"],
     interrupt: "esc で中断",
@@ -233,6 +232,7 @@ export const ja: Text = {
 
 export const zh: Text = {
   title: "终端",
+  loadFailed: "终端没载入,返回再点一次",
   notInGtree: "这个会话开在别的终端里,不在 gtree 手里,手机上只能看状态。",
   ended: "已结束",
   sendPhoto: "发图片给它",
@@ -271,8 +271,7 @@ export const zh: Text = {
   copiedAll: "已复制全部",
   copyFail: "复制不了,长按选中后用系统菜单复制",
   own: { desk: "按电脑的尺寸显示", use: "用手机尺寸", phone: "正在用手机尺寸", back: "还给电脑", wait: "正在切换…", lost: "已换回电脑的尺寸" },
-  noteAlt: "程序正在全屏显示(备用屏),这时往上翻看不到它的历史;它退出全屏后就能翻。",
-  notePreRemote: "这个 Claude Code 会话是开远程访问之前起的,全屏显示时手机翻不到它的历史。重开一个会话(新开或接着这个会话)就能翻历史。",
+  fullScreenHint: "它在全屏显示,这里往上翻不到之前的内容;退出全屏后就能翻。",
   demo: {
     verbs: ["正在思考", "正在推敲", "正在编译", "正在核对", "正在整理"],
     interrupt: "esc 打断",

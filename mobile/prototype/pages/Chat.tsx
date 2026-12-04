@@ -13,6 +13,7 @@ import { connRoute, isRemote } from "../source";
 import { type ConvoSource, DemoConvo } from "../ui/chat-demo";
 import { Icon, IconBtn, PageHeader } from "../ui/kit";
 import { toast } from "../ui/toast";
+import { preloadTerminal } from "./lazy";
 
 type ToolEv = Extract<Ev, { k: "tool" }>;
 type EndEv = Extract<Ev, { k: "end" }>;
@@ -94,6 +95,8 @@ function toBlocks(evs: Ev[]): Block[] {
 
 export function ChatPage(props: { id: string }) {
   const agent = () => agentById(props.id);
+  // 右上角就是终端:先在后台把终端页的代码取好(网页版按需下载),点的时候是现成的
+  void preloadTerminal().catch(() => {});
   const src: ConvoSource | undefined = isRemote() ? openConvo(agent()?.tab ?? "") : new DemoConvo();
   cleanup(() => {
     if (src && isRemote()) closeConvo(src as never);
