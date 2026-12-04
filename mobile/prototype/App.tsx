@@ -187,7 +187,8 @@ function ReconnectHint() {
         <View class="size-1.5 rounded-full bg-ai" />
         {/* 最多两行(以前一行截断,长的语言看不全) */}
         <Text maxFontSizeMultiplier={1.2} class="line-clamp-2 shrink text-xs leading-4 text-muted-foreground">
-          {t().home.reconnecting}
+          {/* 第一次连(打开 App、先画着缓存)说「正在接上」,断了再连才说「重新连接」 */}
+          {connState() === "connecting" ? t().home.connecting : t().home.reconnecting}
           <Text class="font-semibold text-foreground">{connReasons().length > 0 ? ` · ${t().remote.whyTap}` : ""}</Text>
         </Text>
       </Button>

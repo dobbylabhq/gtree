@@ -12,6 +12,8 @@ export interface Text {
   /** 「gtravel 的 login-page 和 api-session 都在改 」+ 文件名 */
   bannerConflictBody: (project: string, a: string, b: string) => string;
   reconnecting: string;
+  /** 第一次连电脑时顶上那条细提示 */
+  connecting: string;
   // 「等你」
   waitingSummary: (agents: number, delegates: number) => string;
   connectingTo: (name: string) => string;
@@ -138,6 +140,7 @@ export const en: Text = {
   bannerWaitingBody: (branch) => `It wants to push ${branch} to GitHub and needs your OK`,
   bannerConflictBody: (p, a, b) => `${a} and ${b} in ${p} are both editing `,
   reconnecting: "Reconnecting to your computer…",
+  connecting: "Connecting to your computer…",
   waitingSummary: (n, d) =>
     n && d
       ? `${plural(n, "agent", "agents")}, ${plural(d, "delegation", "delegations")} waiting`
@@ -257,6 +260,7 @@ export const ja: Text = {
   bannerWaitingBody: (branch) => `${branch} を GitHub に push してよいか確認を待っています`,
   bannerConflictBody: (p, a, b) => `${p} の ${a} と ${b} がどちらも編集中:`,
   reconnecting: "パソコンに再接続しています…",
+  connecting: "パソコンに接続しています…",
   waitingSummary: (n, d) => (n && d ? `agent ${n} 個・委任 ${d} 件が待っています` : n ? `agent ${n} 個があなたを待っています` : `委任 ${d} 件が承認待ち`),
   connectingTo: (name) => `${name} に接続中…`,
   reconnectingTo: (name) => `${name} に再接続中…`,
@@ -371,6 +375,7 @@ export const zh: Text = {
   bannerWaitingBody: (branch) => `它要把 ${branch} 推到 GitHub,等你点头`,
   bannerConflictBody: (p, a, b) => `${p} 的 ${a} 和 ${b} 都在改 `,
   reconnecting: "正在重新连接电脑…",
+  connecting: "正在接上电脑…",
   waitingSummary: (n, d) => (n && d ? `${n} 个 agent、${d} 个委派在等你` : n ? `${n} 个 agent 在等你` : `${d} 个委派等你批准`),
   connectingTo: (name) => `正在连接 ${name}…`,
   reconnectingTo: (name) => `正在重新连接 ${name}…`,
