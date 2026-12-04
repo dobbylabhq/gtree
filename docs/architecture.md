@@ -640,6 +640,8 @@ gtree 加图片路径和「[Image #N]」两条规则;「[Image #N]」= Claude Co
 - **下载中转** `infra/dl-worker/`(Cloudflare Worker,`gtree-dl.dobbylab.com`):转发 GitHub Release,
   读 `latest.json` 时把安装包地址改写成自己的域名(对外看不到 GitHub),并在 D1 里按天累加匿名计数
   (下载 / 检查更新 / 安装脚本 / 官网)。发版流程不变,GitHub 上的清单仍是事实来源。
+- **推送转发服务** `push-relay/`(Cloudflare Worker,TypeScript,还没部署):iOS App 推送经它转 APNs,不存任何东西;
+  见下面「手机远程」的「iOS App 推送」和 `push-relay/README.md`。
 - **客户端**:启动 10 秒后、之后每 6 小时拉清单 —— 先走中转,失败再直连 GitHub 的
   `releases/latest/download/latest.json`。走中转时带匿名统计头(`telemetry.rs`:随机设备 id、版本、
   架构、macOS 版本;`GTREE_NO_TELEMETRY=1` 或 `~/.gtree/telemetry-off` 关闭),这就是日活的来源,
@@ -978,6 +980,12 @@ agent 开发 iOS App 时调 gtree 的 MCP 工具(`sim_open` / `sim_list_devices`
   推送内容由 `notify::payload` 生成:只有标题(哪条线在等你授权 / 在问你、有委派等你批准)、固定正文、卡 id —— `Item` 不带原文,命令 / 问题进不了推送。
   手机端:`host.js` 的 `push.*` 宿主函数(注册 sw、订阅、退订)、sw 的 `notificationclick` → 开着的页面收 `postMessage` 转成 `push.open` 事件,
   没开着就 `openWindow(<作用域>#open=<卡>)`;`remote/push.ts` 管设置页状态。
+- **iOS App 推送**(`apns`,阶段 3,方案 docs/mobile-push-plan.md):App 收不了 Web Push,走**推送转发服务** `push-relay/`(Cloudflare Worker,
+  无状态,默认 `push.dobbylab.com`,可自建)。手机直连转发服务 `/v1/register` 拿票(设备令牌 + 电脑公钥,转发服务的密钥加密,电脑解不开),
+  经加密通道 `POST /api/push { apns: { relay, ticket, key, exp } }` 交给电脑,存在 `Device.apns`(和 `Device.push` 并列,同样随设备删)。
+  `notify::targets` 返回 `Target { id, via: Via::Web | Via::App }`;App 那支在同一个 `gtree-push` 线程里 `apns::send`:同一份 `notify::payload`
+  用 `k_push` 加密(ChaCha20-Poly1305)、电脑身份(`remote-host-key`)对请求体签名、POST `<relay>/v1/push`;转发服务回 410 → `drop_apns`。
+  转发服务地址只收 https 域名、连之前查解析出的地址是公网。格式和 `push-relay/test/vectors.json` 对拍。
 - **设备身份**(`ident` + `devices`,B13 第 5 步②):加密通道的 `e2e::Channel` 带着这次握手的 `Binding`(k_conf、msg1、msg2),
   `ident::verify` 用它验 hello 的 Ed25519 签名(`verify_strict`)、核对 Ns 承诺、算这次连接的校验码。设备表按 `Claim` 查:
   `Signed{key, legacy}`(按公钥 → 按公钥算出的 id → 按老 id 迁移,迁移只对没绑钥匙的记录做一次)/ `Unsigned(id)`(旧手机,记录已绑钥匙则 `Rekeyed`)/
