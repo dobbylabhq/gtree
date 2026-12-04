@@ -34,7 +34,7 @@
     三语写在一句里);bundle id `com.dobbylab.gtree`;App 里引导页的主按钮「扫电脑上的二维码」(展开怎么用系统相机扫)、「这个 App 太旧」的说法、
     不提示「添加到主屏幕」(App 没有页面宿主,service worker 也不注册)。
   - 阶段 1 做完:见第六节「几条路同时开」(多路线、电脑签名、合并握手、自动选路与无缝换路、每条路的连不上原因)。
-  - 没做:钥匙串、Universal Link、mDNS(阶段 2);nsh 没有网络变化事件,「网络变化时探直连」先用回到前台 + 每 30 秒代替。
+  - 当时没做:钥匙串、Universal Link、mDNS(阶段 2,见下面「阶段 2」);nsh 没有网络变化事件,「网络变化时探直连」先用回到前台 + 每 30 秒代替。
 - **1b 手机新开任务(2026-12-04,方案先过产品视角审阅;用户定:「等你」页头也放 ＋、几个 agent 都支持、默认能开可逐台关、选了有人在干活的线琥珀提醒照样能开)**:
   - **入口**:「全部」页头灰底胶囊「＋ 新任务」(主入口);「等你」页头一个无底色的 ＋(卡片仍是主角);「都处理完了」里「看全部」旁边实心主色「新任务」。
     电脑太旧(`/api/agents` 没有 `starters`)时三处都不显示。演示里的语音派活(`pages/Voice.tsx`)被它取代、删掉了。
@@ -82,6 +82,93 @@
     即「页头出来之后还要等多久才有内容」从 33 / 153 / 397ms 变成 27 / 24 / 23ms(只差读本地缓存和画),和网络无关。App 里页面文件在本地,
     页头会更早;真机、经真中继的数还没量。**测的坑**:每次新开 Chrome profile 都算一台新手机,同一个调试实例 10 分钟里配了三四台就被
     「新手机太多」挡住(页面停在「电脑那边请求太多」),量之前重起实例、少开 profile。
+- **阶段 2 原生外壳(2026-12-04,钥匙串 / 局域网发现做完,Universal Link 只做了准备)**:
+  - **App 自带 Rust 模块**:`nsh.json` 的 `"rust": "native"`,crate 在 `mobile/prototype/native`(`gtree/native` 导出 `Keychain`、`Bonjour`)。
+    网页版也链它(编成 wasm),`available()` 是 false,TS 自动退回原来的做法 —— 网页版行为不变。nsh 源码从哪来、iOS 要 stable 工具链,
+    见 architecture.md「手机 App 的原生外壳」和 CLAUDE.md 对应的坑;打包:`scripts/build-mobile-web.sh`(照旧)、`scripts/build-mobile-ios.sh`(模拟器)。
+  - **钥匙串**:连接配置(`gtree.remote`:连接码、路线、电脑指纹、上一台电脑)、升级前的老设备 id(`gtree.device`)、设备签名钥匙的种子
+    (`gtree.device.seed`)在 App 里存钥匙串:`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`(开机解锁过一次后台也能读;只属于这台手机,
+    换手机 / 备份恢复到别的手机都不跟过去)、不进 iCloud 钥匙串;App 删了重装还在(iOS 不随 App 删钥匙串条目),不用重新扫码。
+    **老用户升级**:第一次打开把 Storage(App 数据目录里的明文 `storage.json`)里这三条搬进钥匙串 —— 写进去、读回核对、一样才从 Storage 删;
+    哪步失败都不删,下次再搬。之后读钥匙串优先,钥匙串这会儿读不了(出错,不是「没有」)用 Storage 里的;写不进钥匙串退回 Storage。
+    规则是纯函数 `remote/secure.ts`(`node remote/secure.test.mjs`),接线 `remote/secret.ts`。终端缓存、首屏快照不是凭据,照旧 Storage。
+    **没做**:网页版的种子 / 连接码照旧在 localStorage(浏览器里没有更好的地方;WebCrypto 不可导出密钥优先这条早就有);删 App 时**不会**清钥匙串
+    (这是想要的:重装不用重新配对),要彻底忘掉这台电脑用设置里的「断开这台电脑」(钥匙串和 Storage 两边都删)。
+  - **局域网自动发现(mDNS / Bonjour)**:
+    - 电脑:开着「局域网」这条路时在局域网 IP 所在的网卡上注册 `_gtree._tcp`(`gtree-remote/src/mdns.rs` → `crates/gtree-dnssd`,
+      系统自带 dns_sd,不要额外权限);**实例名 = `HMAC-SHA256(连接码, "gtree-mdns v1")` 前 8 字节十六进制,TXT 只有 `v=1`** —— 不放电脑名、
+      不放连接码,只有配过对的手机认得出;换连接码标记跟着变;局域网这条路 / 远程访问关掉、换连接码、换地址(服务重起)时注销 / 重注册。
+      注册在后台线程里做,界面线程不等。`GTREE_MDNS=0` 不广播,`GTREE_MDNS_LOCAL=1` 只在本机可见(测试用)。
+    - 手机(App):`Bonjour.browse`(dns_sd 的浏览 + 解析 + 取地址,**不用**要 `com.apple.developer.networking.multicast` 授权的原始多播;
+      `NSBonjourServices: ["_gtree._tcp"]` + 原有的本地网络说明),只解析名字对得上的,找到就提前回来、最多 3 秒。
+      什么时候找(`client.ts` 的 `discover`,按原因节流):断线后**重连失败一轮**(15 秒最多一次)、**回到前台**且没直连(10 秒)、**走着中继**
+      (每 2 分钟,跟着探直连那拍)。找到的只认私有 IPv4、最多 4 条(`mdns.ts::routesFromFound`),并进「这一轮会试的路」(`E2EChannel.addFound`,不存);
+      没连上就马上再试一轮,走着中继就探一次直连。连上后电脑在 state 里给的路线(含新的局域网地址)照旧存下,发现的线索清掉。
+      握手、电脑签名、设备签名照旧 —— 发现出来的地址只是线索。网页版没有这个能力,自动跳过。
+    - **安全(新的网络暴露面,按「对外服务主动过安全」过了一遍)**:
+      - 局域网里的人能看到:「这台机器开着 gtree 的远程访问」(服务类型)、端口(本来就在听,扫端口也看得到)、16 位十六进制标记、SRV 指向的
+        `<主机名>.local`(macOS 本来就在应答,不是新泄露;主机名里常带人名,这一点和 AirDrop / 文件共享一样)。看不到电脑名(实例名不是它)、连接码、
+        任何能连上的凭据。
+      - 追踪:标记在换连接码之前不变,同一台电脑换个网络(公司 / 咖啡店)广播的是同一个标记,在场的人能认出「又是这台」—— 但主机名本身就是更强的
+        长期标识,标记没让情况变坏;要更彻底得按时间轮换标记(两边都按日期算、手机试今天和昨天),这次没做。重新生成连接码 = 标记跟着换。
+      - 冒充:局域网里的人能用同一个标记广播自己的地址,手机会去试 —— 但握手要连接码(HMAC 确认对不上就断)、还要电脑签名(钉住的指纹),
+        所以只会是「一条试不通的路」,别的路照常;最多并进 4 条、只认私有 IPv4(不会被一条广播引去连公网机器)、浏览有节流,刷大量假服务也只是让
+        手机多试几条连不上的地址。手机连过去暴露的只有握手第一帧(临时公钥 + 承诺),没有秘密。
+      - 手机不广播任何东西,只浏览,而且只在连不上 / 回前台 / 走中继时浏览几秒。
+    - 测试:标记两边对拍 `remote/mdns-vectors.json`(`GTREE_MDNS_VECTORS_OUT=<路径> cargo test -p gtree-remote mdns::tests::固定向量` 重新生成,
+      Rust 测试也核对仓库里那份);`node remote/mdns.test.mjs`(标记、筛选、节流、通道并进);`route-race.test.mjs` 里「老地址不通 → 发现新地址 →
+      换过去 / 冒充的那条握手不过」;`cargo test -p gtree-dnssd`(本机注册再浏览回来、注销后浏览不到,只在本机可见)。
+  - **Universal Link(只做准备,还没启用)**:
+    - **nsh 现在接不到**:nsh 的 iOS `SceneDelegate` 只处理 `scene:openURLContexts:` 和启动时的 `URLContexts`(自定义 scheme),没有
+      `scene:continueUserActivity:`,启动时也不读 `connectionOptions.userActivities` —— Universal Link 打开 App 时 TSX 什么都收不到。
+      **要 nsh 补**:两处都取 `NSUserActivityTypeBrowsingWeb` 的 `webpageURL`(完整地址,含 `#` 后面)交给 App,最省事是走现有的
+      `UrlScheme.on("open")`(或者另开一个事件);`nsh.json` 的 `ios.entitlements` 已经支持(`com.apple.developer.associated-domains` 要描述文件授权)。
+      App 自带的 Rust 模块里拿不到 nsh 的 `SceneDelegate`(冷启动时的 `userActivities` 只在 `willConnectToSession` 那一刻给),所以不在 App 侧硬接。
+    - **App 侧已经接好**:`link.ts` 认 `https://<网站>/pair#k=<连接码>&v=2&h=<指纹>&lan=…&ts=…&relay=…`(参数和 `gtree://pair` 一样,
+      **都在 `#` 后面**;网站本身不算一条路线;连接码在 `?` 里的不认),和 `gtree://pair` 走同一条 `connectFromLink`(换电脑照样先确认)。nsh 补上之后
+      只要 `UrlScheme.on("open")` 能收到这个地址就通了。
+    - **放在哪**:`gtree.dobbylab.com`(产品官网,`website/` 发到 GitHub Pages),配对链接路径 `/pair`。
+      文件:`https://gtree.dobbylab.com/.well-known/apple-app-site-association`(没有扩展名;https、证书有效、**不能重定向**;GitHub Pages 要带 `.nojekyll`
+      才发 `.` 开头的目录,发布脚本已经带了;内容类型给 `application/json` 最稳):
+      ```json
+      {
+        "applinks": {
+          "details": [
+            {
+              "appIDs": ["5379S95LF7.com.dobbylab.gtree"],
+              "components": [
+                { "/": "/pair", "comment": "配对链接:连接码和路线都在 # 后面,服务器看不到" },
+                { "/": "/pair/" }
+              ]
+            }
+          ]
+        }
+      }
+      ```
+      只匹配 `/pair`(官网其余页面照常在 Safari 里打开)。App 这边:`nsh.json` 加
+      `"ios": { "entitlements": { "com.apple.developer.associated-domains": ["applinks:gtree.dobbylab.com"] } }`,App ID 开 Associated Domains、重新生成描述文件。
+      没装 App 的人打开 `/pair` 时看到的说明页(网站上要做):纯静态、不加统计和第三方脚本、`Referrer-Policy: no-referrer`;在浏览器里读 `#` 后面的参数,
+      有 `relay=` 的给「用网页打开」(跳到 `https://<中继>/?r=<由连接码算的路由令牌>#k=…&v=2…`,`#` 后面的不发给任何服务器),只有局域网的说
+      「在电脑设置里把二维码切到『网页』再扫」,再放 App 的下载入口。
+    - **fragment 能不能带上**:Apple 的 AASA `components` 本身就有匹配 `#` 的键,系统交给 App 的 `webpageURL` 是完整地址,所以连接码放 `#` 后面可行,
+      而且**整条链接从不经过 gtree.dobbylab.com 的服务器**:装了 App 时系统直接交给 App(系统只按路径匹配 Apple CDN 上缓存的 AASA),没装时浏览器打开
+      `/pair`,`#` 后面的不随请求发出。**还没在真机上验过**(要 nsh 补接收 + Apple 后台配好)。万一真机上 `#` 丢了,替代方案:二维码继续用
+      `gtree://pair?…`(自定义 scheme 不经任何服务器,现在就是这样),Universal Link 只用来「打开 App 到扫码页」,**不带连接码**;
+      绝不把连接码挪进路径或 `?`(会进 GitHub / Cloudflare 的访问日志,也会被浏览器历史、`Referer` 带出去)。
+    - **启用前要做的(要用户点头,这次都没碰)**:①Apple 后台给 `com.dobbylab.gtree` 开 Associated Domains、重新生成描述文件;②官网加 AASA 和 `/pair` 说明页;
+      ③nsh 补接收;④电脑设置里二维码的「App 链接」换成 `https://gtree.dobbylab.com/pair#…`(没装 App 的手机也能落到说明页,装了的直接打开 App)。
+  - **模拟器实测(2026-12-04,iOS 18.4 模拟器 iPhone 16 Pro,自建的临时设备,测完删了)**:
+    - 打包:`NSH=<nsh>/target/debug/nsh scripts/build-mobile-ios.sh <目录>`,再 `xcrun simctl install / launch`;`launch --stdout=<文件>` 看 `console.log`
+      (别放 /tmp 下,模拟器会映射进设备自己的 tmp)。电脑端用 `scripts/e2e/convo.sh` 那套临时 HOME 起调试版(`GTREE_REMOTE_ROUTES=lan`)。
+    - **钥匙串**:nsh 的模拟器包不带 entitlement 时 SecItemAdd 失败 → 按设计退回 Storage(日志 `gtree.remote=failed`,明文留着、照常连得上);
+      `build-mobile-ios.sh` 把 application-identifier / keychain-access-groups 链进 `__TEXT,__entitlements` 之后:覆盖安装 → 日志
+      `[secrets] keychain: gtree.remote=moved, gtree.device.seed=moved`,`storage.json` 里只剩快照 / 终端缓存;再开照常连上;**删 App 重装后不用重新配对**
+      (电脑那边始终只有一次「允许」)。
+    - **局域网发现**:手机存的局域网地址改成一个不存在的 IP,电脑在真实 IP 上广播 —— App 连不上一轮后日志 `[mdns] browse: 1 found, 1 usable`,
+      自己连上「Connected to …」,存下的路线换成电脑 state 给的真实地址。`dns-sd -B _gtree._tcp` 看得到实例名只是 16 位十六进制标记;关服务后消失。
+      `GTREE_MDNS_LOCAL=1`(只在本机)注册的 SRV 指向 `localhost.`,解析出 127.0.0.1,App 按规矩不要(只认私有 IPv4),所以端到端要用真实广播测。
+    - 网页版(`build-mobile-web.sh` 打的包 + 无头 Chrome)照常配对、连上、列出 agent。
+    - **没测**:真机(本地网络权限弹窗、`policy_denied`)、iOS 设备签名下的钥匙串(描述文件给 application-identifier,应与上面链进去的一致)。
 
 ## 一、产品定位(和别家的区别)
 

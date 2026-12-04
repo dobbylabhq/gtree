@@ -992,6 +992,27 @@ agent 开发 iOS App 时调 gtree 的 MCP 工具(`sim_open` / `sim_list_devices`
   (`Tunnel::pages()`),界面服务循环里 `sync_relay_pages` 发现变了就换中继那一项的地址(`Entry::relay_urls` 存着旧 / 新两种,`relay_entry_url` 选)、重画二维码;
   `pages ≥ 1` 时隧道的 `on_hreq` / `on_wopen` 只放 `/healthz` / `/__e2e__`(`hosted_allows`)。
 
+## 手机 App 的原生外壳:钥匙串、局域网发现(iOS App 阶段 2;mobile/prototype/native、gtree-dnssd、gtree-remote/mdns.rs)
+
+- **App 自带 Rust 模块**:`mobile/prototype/nsh.json` 的 `"rust": "native"` → crate `gtree-native`(自己是一个 Cargo 工作区),
+  `#[native_module("gtree/native")]` 导出 `Keychain`、`Bonjour` 两个模块给 TSX。nsh 给 App 另生成工作区(`.nsh/rust`)把它编进 iOS 宿主和网页版的 wasm;
+  网页版 / 别的平台上 `available()` 是 false,TS 自动退回。nsh 源码从哪来:`Cargo.toml` 写 `nsh-core = "0.5.0"`,本机由
+  `mobile/prototype/.cargo/config.toml` 的 `[patch.crates-io]` 指到 nsh 仓库(`scripts/mobile-native-setup.sh` 生成,不进 git;
+  `build-mobile-web.sh` / `build-mobile-ios.sh` 先跑它)。iOS 要用带 `aarch64-apple-ios-sim` 的工具链(`RUSTUP_TOOLCHAIN=stable`)。
+- **钥匙串**:`native/src/keychain_ios.rs`(SecItem*,service `com.dobbylab.gtree.pairing`、account = 键,`AfterFirstUnlockThisDeviceOnly`、
+  `Synchronizable = false`)。TS 侧规则在 `remote/secure.ts`(纯函数:钥匙串优先、读不了用 Storage、写不进退回 Storage、搬迁先写再读回核对再删明文),
+  接线在 `remote/secret.ts`(`secrets`);只有 `boot.ts` 的连接配置和 `device.ts` 的设备钥匙走它(`SECRET_KEYS`),终端缓存 / 首屏快照不是凭据,照旧 Storage。
+- **局域网发现**:
+  ```
+  电脑 remote.rs::start ──(开着局域网那条路)──▶ gtree_remote::mdns::Advert(后台线程注册,丢掉即注销)──▶ gtree_dnssd::Registration
+        实例名 = HMAC-SHA256(连接码, "gtree-mdns v1") 前 8 字节十六进制,TXT 只有 v=1,只在局域网 IP 所在的网卡上广播
+  手机 client.ts::discover(连不上一轮后 / 回到前台 / 走着中继,按原因节流)──▶ discover.ts ──▶ 原生 Bonjour.browse(gtree_dnssd::browse,
+        只解析名字对得上的,几秒就停)──▶ mdns.ts::routesFromFound(私有 IPv4、最多 4 条)──▶ E2EChannel.addFound(只并进「这一轮会试的路」,不存)
+  ```
+  电脑在 state 里给了路线就以它为准、发现的清掉;发现的地址只是线索,握手、电脑签名、设备签名照旧。`gtree-dnssd` 是 dns_sd 的最小 FFI
+  (注册 / 浏览 + 解析 + 取地址,单线程 poll 到点就停),电脑和手机共用,只在 Apple 平台有实现。标记两边对拍:`remote/mdns-vectors.json`。
+  `GTREE_MDNS=0` 不广播,`GTREE_MDNS_LOCAL=1`(测试)只在本机可见。
+
 ## 远程访问在用时别睡、只让主实例开服务(keep_awake.rs + remote.rs)
 
 - **别睡**:`agent_watch` 每 2 秒那轮扫描末尾判断「远程服务开着(`RemoteState.info`)且(有手机连着 `phones > 0` 或有 agent 在干活)」,
