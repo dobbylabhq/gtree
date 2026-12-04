@@ -309,6 +309,7 @@ export function mapAgents(data: ApiAgents): Agent[] {
           ask,
           changes: [],
           tab: a.tab != null && a.tab !== "" ? String(a.tab) : undefined,
+          program: typeof a.agent === "string" && a.agent ? a.agent : undefined,
         };
         const sig = JSON.stringify(agent);
         const old = cache.get(id);

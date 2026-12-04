@@ -72,6 +72,8 @@ export interface Agent {
   simulator?: boolean;
   /** 真连电脑时:gtree 里内嵌终端的标签 id(没有 = 开在别的终端里,只能看状态)。 */
   tab?: string;
+  /** 真连电脑时:哪个 agent(`claude` / `codex` / `antigravity`);没有 = Claude Code(老电脑、演示)。决定点进对话页还是终端页。 */
+  program?: string;
 }
 
 export const PROJECTS = ["gtree", "gtravel", "shop-web"];

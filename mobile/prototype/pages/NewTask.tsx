@@ -5,6 +5,7 @@ import { effect, List, signal, Storage, Text, View, windowSize } from "nsh";
 import { Button, Input, Sheet } from "nsh/base";
 import { t } from "../i18n";
 import { nav } from "../nav";
+import { pageFor } from "./open";
 import { groupLines, matchLines, newRid, pickDefault, pickStarter, recentLines } from "../newtask";
 import type { Line, Starter } from "../remote/map";
 import { isRemote, linkOk, nowSec } from "../source";
@@ -130,7 +131,7 @@ function Body(props: { open: boolean; onClose: () => void }) {
       rid = newRid();
       props.onClose();
       // 对话视图只认 Claude Code;别的 agent 进终端页
-      nav.push({ name: a.id === "claude" ? "chat" : "terminal", id });
+      nav.push({ name: pageFor({ program: a.id }), id });
     } catch (e) {
       const { status, code, message } = (e ?? {}) as { status?: number; code?: string; message?: string };
       const s = t().task;

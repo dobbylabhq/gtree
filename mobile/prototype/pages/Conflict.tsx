@@ -3,6 +3,7 @@
 import { createMotion, Scroll, signal, Text, View } from "nsh";
 import { Button, NavPage } from "nsh/base";
 import { nav } from "../nav";
+import { openAgent } from "./open";
 import { agentById, askToWait, conflictById, noteFor } from "../store";
 import { Btn, Icon, PageHeader, StatusDot } from "../ui/kit";
 import { DiffLines } from "./Changes";
@@ -42,8 +43,8 @@ export function ConflictPage(props: { id: string }) {
             </Text>
           </View>
 
-          <Side worktree={A().worktree} doing={A().doing} status={A().status} lines={c().aDiff} onOpen={() => nav.push({ name: "terminal", id: A().id })} />
-          <Side worktree={B().worktree} doing={B().doing} status={B().status} lines={c().bDiff} onOpen={() => nav.push({ name: "terminal", id: B().id })} />
+          <Side worktree={A().worktree} doing={A().doing} status={A().status} lines={c().aDiff} onOpen={() => openAgent(A())} />
+          <Side worktree={B().worktree} doing={B().doing} status={B().status} lines={c().bDiff} onOpen={() => openAgent(B())} />
 
           <If when={!waiting()}>
             <View class="gap-2">

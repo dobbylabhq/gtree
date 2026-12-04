@@ -3,9 +3,9 @@ import { Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { Agent } from "../data";
 import { nav } from "../nav";
+import { openAgent } from "./open";
 import { allAgents, projectNames } from "../store";
 import { agentsLoaded, isRemote } from "../source";
-import { toast } from "../ui/toast";
 import { Icon, PageHeader, SectionLabel, StatusDot, statusLabel } from "../ui/kit";
 import { t } from "../i18n";
 import { canStartTask } from "./NewTask";
@@ -66,11 +66,7 @@ function AgentRow(props: { agent: Agent; first: boolean }) {
   return (
     <Button
       testID={`row-${a().id}`}
-      onPress={() =>
-        isRemote() && !a().tab
-          ? toast(t().home.notInGtree, { icon: "triangle-alert", ms: 2800 })
-          : nav.push({ name: "chat", id: a().id })
-      }
+      onPress={() => openAgent(a())}
       class={`flex-row gap-3 px-4 py-3 active:bg-muted ${props.first ? "" : "border-t border-border"}`}
     >
       <View class="pt-1.5">
