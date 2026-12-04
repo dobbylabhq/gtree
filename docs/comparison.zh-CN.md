@@ -7,7 +7,7 @@ gtree 和其他运行 AI 编程 agent 的工具相比如何。其他产品的信
 
 | | **gtree** | **Orca** | **T3 Code** | **Paseo** | **Herdr** | **Rex** |
 |---|---|---|---|---|---|---|
-| 定位 | 面向 agent 的桌面 Git 客户端 | agent IDE + 机器人 | 编程 agent 控制台 | agent 开发环境 | agent 运行环境(App + TUI) | 面向 agent 的终端 |
+| 定位 | 让 agent 协同工作的一站式工具 | agent IDE + 机器人 | 编程 agent 控制台 | agent 开发环境 | agent 运行环境(App + TUI) | 面向 agent 的终端 |
 | 桌面系统 | macOS(Apple 芯片) | macOS、Windows、Linux | macOS、Windows、Linux | macOS、Windows、Linux | macOS(Apple 芯片)、Linux、Windows | macOS(服务端:Linux、FreeBSD、Windows) |
 | 其他客户端 | 手机网页(iOS App 测试中) | iOS、Android | 网页、iOS、Android、CLI | 网页、iOS、Android、CLI | TUI、iPhone/iPad、Android | iOS |
 | 许可证 | AGPL-3.0 | MIT | MIT | Apache-2.0 | Apache-2.0 | 免费(据报道);未公开源码 |

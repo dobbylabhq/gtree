@@ -4,8 +4,9 @@
 
 # gtree
 
-**A native Git client for working with AI coding agents.**
-Know when two agents are about to change the same file, before it turns into a merge conflict.
+**One tool where your AI coding agents work together.**
+Collision warnings, delegation you approve, one inbox, undo for every turn, and your phone —
+for Claude Code, Codex and Antigravity.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/dobbylabhq/gtree-releases?label=release)](https://github.com/dobbylabhq/gtree-releases/releases/latest)
@@ -22,7 +23,7 @@ Know when two agents are about to change the same file, before it turns into a m
 
 Running several AI coding agents (Claude Code, Codex, Antigravity) across Git worktrees is fast, until two of them
 edit the same file, one silently overwrites the other, or an agent sits waiting for permission
-while you are looking at something else. gtree is a desktop Git client built around that workflow:
+while you are looking at something else. gtree is the place where they work together:
 
 - **Know about collisions before they happen.** gtree tracks which files every agent in every
   worktree is changing. When two of them touch the same file, both agents are told and can work
@@ -33,7 +34,7 @@ while you are looking at something else. gtree is a desktop Git client built aro
   only after you approve it.
 - **Every turn can be undone.** Each agent turn is checkpointed (without touching your branches or
   index); restore any turn's files, and search past sessions.
-- **A real Git client underneath.** Worktree-first sidebar, commit graph, cross-branch diff,
+- **Git built in.** Worktree-first sidebar, commit graph, cross-branch diff,
   staging and partial commits, conflict handling, merge requests, a file tree with a code editor,
   and an embedded terminal that runs the agents' own CLIs unchanged.
 

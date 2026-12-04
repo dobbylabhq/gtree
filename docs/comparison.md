@@ -7,7 +7,7 @@ How gtree lines up against other tools for running AI coding agents. Competitor 
 
 | | **gtree** | **Orca** | **T3 Code** | **Paseo** | **Herdr** | **Rex** |
 |---|---|---|---|---|---|---|
-| What it is | Desktop Git client for agents | Agent IDE + bots | Control plane for coding agents | Agentic dev environment | Agent runtime (app + TUI) | Terminal for agents |
+| What it is | Workspace where coding agents work together | Agent IDE + bots | Control plane for coding agents | Agentic dev environment | Agent runtime (app + TUI) | Terminal for agents |
 | Desktop OS | macOS (Apple Silicon) | macOS, Windows, Linux | macOS, Windows, Linux | macOS, Windows, Linux | macOS (Apple Silicon), Linux, Windows | macOS (servers: Linux, FreeBSD, Windows) |
 | Other clients | Phone web app (iOS app in testing) | iOS, Android | Web, iOS, Android, CLI | Web, iOS, Android, CLI | TUI, iPhone/iPad, Android | iOS |
 | License | AGPL-3.0 | MIT | MIT | Apache-2.0 | Apache-2.0 | Free (per press); source not published |

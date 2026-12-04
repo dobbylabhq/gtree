@@ -4,8 +4,9 @@
 
 # gtree
 
-**给 AI 编程 agent 用的原生 Git 客户端。**
-两个 agent 要改同一个文件时,动手之前就知道,不用等到合并冲突。
+**让 AI Agent 协同工作的一站式工具。**
+撞车预警、委派要你点头、一个收件箱、每一轮都能退回、手机接着用 ——
+支持 Claude Code、Codex、Antigravity。
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/dobbylabhq/gtree-releases?label=release)](https://github.com/dobbylabhq/gtree-releases/releases/latest)
@@ -21,14 +22,14 @@
 ## 为什么做 gtree
 
 在几个 Git worktree 里同时跑 AI 编程 agent(Claude Code、Codex、Antigravity)很快,直到两个 agent 改了同一个文件、
-一个悄悄覆盖了另一个,或者某个 agent 卡在等你授权、而你正在看别处。gtree 是围绕这种工作方式做的桌面 Git 客户端:
+一个悄悄覆盖了另一个,或者某个 agent 卡在等你授权、而你正在看别处。gtree 就是让它们协同工作的地方:
 
 - **动手之前就知道会撞车。** gtree 记着每条 worktree 里每个 agent 在改哪些文件。两个 agent 碰到同一个文件时,
   双方都会收到提醒、自己商量谁先改;侧栏上你也看得到。
 - **一个「待处理」管所有在等你的事。** 所有项目里所有 agent 的授权请求、提问、出错都在一个列表里,另有系统通知和 Dock 角标。
 - **委派要你点头。** agent 可以把活派给别的 worktree / agent,但要你批准才会开始。
 - **每一轮都能反悔。** agent 的每一轮都存成检查点(不动你的分支和暂存区),任意一轮的文件一键恢复,以前的会话也能搜。
-- **底下是完整的 Git 客户端。** 以 worktree 为中心的侧栏、提交图、跨分支 Diff、暂存与部分提交、冲突处理、
+- **自带完整的 Git。** 以 worktree 为中心的侧栏、提交图、跨分支 Diff、暂存与部分提交、冲突处理、
   创建 MR、文件树与代码编辑器,内嵌终端里跑的是 agent 原版的命令行,不做任何改动。
 
 <table>
