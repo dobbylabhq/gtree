@@ -29,24 +29,6 @@ How gtree lines up against other tools for running AI coding agents. Competitor 
 - **Delegation needs your approval.** An agent can hand a task to another session (Claude Code, Codex or Antigravity, in another worktree), but nothing starts until you approve the request on the desktop or on your phone.
 - **One session, two views.** The agent runs unchanged in a real terminal on your Mac. On the phone, the same live session reads like a chat, with answer buttons that match the real prompt on screen.
 
-## Where others are ahead
-
-- **More agents today.** Orca runs any CLI agent; T3 Code, Paseo and Herdr list 9 to 30 agents plus ACP. gtree supports three (Claude Code, Codex, Antigravity) with deep integration, and adds more through its provider framework.
-- **More platforms.** Orca, T3 Code, Paseo and Herdr run on Windows and Linux. gtree is macOS on Apple Silicon only.
-- **Remote machines, today.** All five can already drive agents on other machines (SSH, remote servers; Orca also cloud VMs). gtree runs agents on the local Mac for now; working across your own computers and an always-on cloud machine are in development.
-- **Native phone apps in the stores.** Orca, T3 Code, Paseo and Herdr ship iOS and Android apps; Rex ships iOS. gtree uses a phone web app today, and its iOS app is still in testing.
-- **Reviewing AI diffs.** Orca and T3 Code let you comment on diff lines and send the batch back to the agent. gtree does not have this yet.
-- **Beyond the desktop.** Orca bots take tasks from Slack, Linear and GitHub. T3 Code can watch a PR and wake the agent on failed checks. Paseo has an SDK and Docker images. Herdr and Rex keep sessions running after you detach, and Herdr also after you quit the app.
-- **Licensing.** MIT and Apache-2.0 are more permissive than gtree's AGPL-3.0.
-
-## When to pick something else
-
-- **Orca:** you want any CLI agent, Windows/Linux, cloud VMs, or bots that take tasks from Slack, Linear or GitHub.
-- **T3 Code:** you prefer a chat UI across desktop, web and phone, with many providers and deep PR/issue tooling.
-- **Paseo:** you want a self-hosted daemon you can script (CLI, SDK, Docker), driven from any device.
-- **Herdr:** you live in the terminal, want a light tmux-style runtime, or run agents across SSH machines.
-- **Rex:** you want a fast, persistent terminal for agents, with sessions that follow you across machines.
-
 ## Sources (checked 2026-12-04)
 
 - gtree: [README](../README.md), [status](status.md), [agent network](agent-network.md), [handoff](handoff.md), [mobile](mobile.md)

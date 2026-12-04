@@ -29,24 +29,6 @@ gtree 和其他运行 AI 编程 agent 的工具相比如何。其他产品的信
 - **委派要你点头。** agent 可以把任务交给另一个会话(Claude Code、Codex 或 Antigravity,在另一个 worktree),但要你在电脑或手机上批准后才会开工。
 - **一个会话，两种看法。** agent 原样跑在 Mac 上的真终端里。手机上看的是同一个正在跑的会话，排成聊天的样子，回答按钮和终端里的真实提示一一对应。
 
-## 别人领先的地方
-
-- **支持的 agent 更多。** Orca 能跑任何 CLI agent;T3 Code、Paseo、Herdr 列出 9 到 30 个，另外还支持 ACP。gtree 目前深度接入三个(Claude Code、Codex、Antigravity),通过接入框架继续增加。
-- **平台更多。** Orca、T3 Code、Paseo、Herdr 都支持 Windows 和 Linux。gtree 只支持 Apple 芯片的 macOS。
-- **远程机器(眼下)。** 其余五个现在就能驱动别的机器上的 agent(SSH、远程服务器;Orca 还能用云 VM)。gtree 目前只在本机 Mac 上跑 agent;在自己的几台电脑之间派活、24 小时在线的云电脑正在开发。
-- **应用商店里的原生手机 App。** Orca、T3 Code、Paseo、Herdr 都有 iOS 和 Android App,Rex 有 iOS App。gtree 目前用手机网页,iOS App 还在测试。
-- **审阅 AI 的 diff。** Orca 和 T3 Code 能在 diff 的行上写批注，再一次性发回给 agent。gtree 还没有这个功能。
-- **桌面之外。** Orca 的机器人能从 Slack、Linear、GitHub 接活。T3 Code 能盯着 PR,检查失败时叫醒 agent。Paseo 有 SDK 和 Docker 镜像。Herdr 和 Rex 在你断开后会话照样跑,Herdr 退出 App 后也照样跑。
-- **许可证。** MIT 和 Apache-2.0 比 gtree 的 AGPL-3.0 宽松。
-
-## 什么时候选别的
-
-- **Orca:** 想用任意 CLI agent、要 Windows / Linux、云 VM,或者想让机器人从 Slack / Linear / GitHub 接活。
-- **T3 Code:** 偏好在电脑、网页、手机上都用聊天界面，要接很多家 agent,还要完善的 PR / issue 工具。
-- **Paseo:** 想要能自托管、能写脚本控制的守护进程(CLI、SDK、Docker),从任何设备操作。
-- **Herdr:** 习惯待在终端里，想要 tmux 那样轻的运行环境，或者要在多台 SSH 机器上跑 agent。
-- **Rex:** 想要一个快、会话不断的 agent 终端，换机器也能接着用。
-
 ## 来源(核对于 2026-12-04)
 
 - gtree:[README](../README.zh-CN.md)、[status](status.md)、[agent network](agent-network.md)、[handoff](handoff.md)、[mobile](mobile.md)
