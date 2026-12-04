@@ -15,6 +15,7 @@ import { type ChanSocket, E2EChannel, type E2EResponse, type StateMsg } from "./
 import { RemoteError } from "./errors";
 import { diagnose, type Reason } from "./diagnose";
 import { isRelayBase, mergeRoutes, PROBE_EVERY_MS, QUICK_PROBE_MS, resumeAction, shouldProbe, usable, type Route, type RouteKind } from "./route";
+import { type BrowseReason, shouldBrowse } from "./mdns";
 import type { ApiAgents } from "./map";
 
 export interface RemoteConfig {
@@ -90,6 +91,8 @@ export interface RemoteHandlers {
   /** 电脑给了新的路线 / 第一次记下电脑指纹:存进配置。 */
   onRoutes?: (routes: Route[]) => void;
   onPinned?: (fp: string) => void;
+  /** 在局域网里找这台电脑(App 里的 Bonjour,见 discover.ts;网页版没有):返回找到的局域网路线(只是线索)。 */
+  discover?: () => Promise<Route[]>;
 }
 
 export { isRelayBase } from "./route";
@@ -221,11 +224,37 @@ export class Remote {
     this.chan.close();
   }
 
-  /** 走着中继、有直连可试:后台探一次(通了 E2EChannel 自己换过去,onUp 里重新订阅)。 */
+  /** 走着中继、有直连可试:后台探一次(通了 E2EChannel 自己换过去,onUp 里重新订阅)。
+   *  走着中继时顺便在局域网里找一下(2 分钟最多一次):电脑换了 IP 时存的局域网地址永远不通,找到新地址才切得回直连。 */
   probe() {
     if (this.stopped || !this.online()) return;
     const a = this.chan.active;
-    if (shouldProbe(a?.kind, this.chan.allRoutes, !!this.cfg.secureOnly)) void this.chan.probeDirect();
+    if (a?.kind === "relay") this.discover("relay");
+    if (shouldProbe(a?.kind, this.chan.candidateRoutes, !!this.cfg.secureOnly)) void this.chan.probeDirect();
+  }
+
+  /** 局域网自动发现(mdns.ts):按原因节流,同时只浏览一次;找到新地址时 —— 没连上就马上再试一轮,走着中继就探一次直连。 */
+  private lastBrowse = 0;
+  private browsing = false;
+  private discover(reason: BrowseReason) {
+    const find = this.h.discover;
+    if (!find || this.stopped || this.browsing) return;
+    const now = Date.now();
+    if (!shouldBrowse(now, this.lastBrowse, reason)) return;
+    this.lastBrowse = now;
+    this.browsing = true;
+    void find()
+      .then((routes) => {
+        if (this.stopped) return;
+        const added = this.chan.addFound(routes);
+        if (!added.length) return;
+        if (!this.online()) {
+          // 正在排队等下一次重连:别等退避了
+          if (!this.busy) this.reconnectNow();
+        } else if (this.chan.active?.kind === "relay") void this.chan.probeDirect();
+      })
+      .catch(() => {})
+      .finally(() => (this.browsing = false));
   }
 
   /** 网络恢复 / 手动「再试一次」:通着就确认一下,断着就别等退避了、马上连。 */
@@ -245,6 +274,8 @@ export class Remote {
    *  不到 20 秒用 1.5 秒快速问一声。确认通着之前回答按钮置灰。走着中继的顺便探一次直连(换了网络常常就能直连了)。 */
   async resume(awayMs: number) {
     if (this.stopped) return;
+    // 回到前台:换了网络 / 电脑换了 IP 都常见,顺便在局域网里找一下(10 秒最多一次)。已经直连着的不用找
+    if (!this.online() || this.chan.active?.kind === "relay") this.discover("resume");
     if (!this.online()) return this.reconnectNow();
     this.h.onLink?.(false);
     if (resumeAction(awayMs) === "fresh") {
@@ -367,6 +398,8 @@ export class Remote {
     this.dropSocket();
     this.setOnline(false);
     this.explain();
+    // 已经连不上了:在局域网里找一下(电脑 DHCP 换了 IP 时,存的局域网地址永远不通;15 秒最多一次)
+    if (this.attempt >= 1) this.discover("lost");
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;

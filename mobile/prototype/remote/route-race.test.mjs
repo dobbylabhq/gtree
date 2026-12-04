@@ -271,6 +271,31 @@ const run = async (routes, b, opts = {}) => {
   ch.close();
 }
 
+// ── 局域网自动发现(阶段 2):电脑换了 IP,存的局域网地址不通、走着中继;发现的新地址并进来后探直连就换过去,
+//    冒充的(局域网里有人广播同一个标记,但没有连接码)那条握手不过,不影响
+{
+  const NEW = "http://192.168.1.9:7788";
+  const FAKE = "http://192.168.1.66:7788";
+  const r = await run([{ base: LAN }, { base: RELAY }], { [H.lan]: { kind: "hang" }, [H.relay]: { kind: "ok" } });
+  const ch = r.ch;
+  eq("老地址不通:走中继", r.route, "relay");
+  behave[hostOf(NEW)] = { kind: "ok", ms: 30 };
+  behave[hostOf(FAKE)] = { kind: "badkey" };
+  eq("并进发现的两条", ch.addFound([{ base: FAKE, kind: "lan" }, { base: NEW, kind: "lan" }]).length, 2);
+  eq("探直连:换到发现的新地址", [await ch.probeDirect(), ch.active?.base], [true, NEW]);
+  ch.close();
+}
+{
+  // 一开始就连不上(老地址不通、没有中继):发现之后再试一轮就通
+  const r = await run([{ base: LAN }], { [H.lan]: { kind: "close" } });
+  eq("只有老地址:连不上", r.err, 0);
+  behave[hostOf("http://192.168.1.9:7788")] = { kind: "ok" };
+  r.ch.addFound([{ base: "http://192.168.1.9:7788", kind: "lan" }]);
+  await r.ch.ensure();
+  eq("发现后再试:连上新地址", r.ch.active?.base, "http://192.168.1.9:7788");
+  r.ch.close();
+}
+
 // ── 回到前台:快速探活答不上来就扔掉通道(onDown),不等 8 秒
 {
   const r = await run(LAN, { [H.lan]: { kind: "ok" } });

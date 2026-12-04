@@ -25,6 +25,7 @@ import { chacha20poly1305, hkdf, hmac, sha256, x25519 } from "./vendor/noble";
 import { RemoteError, wsBase } from "./errors";
 import { commit, currentIdentity, pairCheck, sigMessage, verifyHost } from "./ident";
 import { normalizeRoutes, pickFailure, planAttempts, ROUTE_TIMEOUT_MS, type Failure, type Route } from "./route";
+import { MAX_FOUND, newRoutes } from "./mdns";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -257,6 +258,8 @@ export class E2EChannel {
   /** 第一次连上时记下电脑指纹(老链接没带 h=):boot 存进配置,之后每条路都按它验。 */
   onPinned: ((fp: string) => void) | undefined;
   private routes: Route[];
+  /** 局域网里发现的地址(Bonjour,App 里;mdns.ts):只是「去哪试」的线索,和 routes 一起试,不存;电脑在 state 里给了路线就清掉 */
+  private found: Route[] = [];
   /** 钉住的电脑指纹(链接 v2 带的,或第一次连上时记下的)。有它就每条路都要验得过电脑签名。 */
   hostFp: string | undefined;
   private secureOnly: boolean;
@@ -290,10 +293,25 @@ export class E2EChannel {
     return this.routes.slice();
   }
 
-  /** 换一组路线(电脑在 state 里给了新的;下次连 / 探的时候用)。 */
+  /** 换一组路线(电脑在 state 里给了新的;下次连 / 探的时候用)。电脑给的以它为准,发现的线索清掉。 */
   setRoutes(routes: readonly Route[]) {
     const n = normalizeRoutes(routes);
-    if (n.length) this.routes = n;
+    if (n.length) {
+      this.routes = n;
+      this.found = [];
+    }
+  }
+
+  /** 并进局域网里发现的地址(mdns.ts 已经筛过:名字对得上、私有 IPv4)。返回新加的(已有的不算)。 */
+  addFound(routes: readonly Route[]): Route[] {
+    const add = newRoutes([...this.routes, ...this.found], normalizeRoutes(routes));
+    if (add.length) this.found = [...add, ...this.found].slice(0, MAX_FOUND);
+    return add;
+  }
+
+  /** 这一轮会试的所有路:存下的 + 发现的。 */
+  get candidateRoutes(): Route[] {
+    return normalizeRoutes([...this.routes, ...this.found]);
   }
 
   get online(): boolean {
@@ -353,7 +371,7 @@ export class E2EChannel {
     if (this.probing) return this.probing;
     const t = this.cur;
     if (!t || t.closed || t.route.kind !== "relay") return Promise.resolve(false);
-    if (!planAttempts(this.routes, { secureOnly: this.secureOnly, directOnly: true }).length) return Promise.resolve(false);
+    if (!planAttempts(this.candidateRoutes, { secureOnly: this.secureOnly, directOnly: true }).length) return Promise.resolve(false);
     const ep = this.epoch;
     const p = this.race(true)
       .then((nt) => {
@@ -448,7 +466,7 @@ export class E2EChannel {
 
   /** 一轮:按 planAttempts 的时间表发起,第一条成功的赢,其余放弃;都失败按 pickFailure 报。 */
   private race(directOnly: boolean): Promise<Transport> {
-    const plan = planAttempts(this.routes, { secureOnly: this.secureOnly, directOnly });
+    const plan = planAttempts(this.candidateRoutes, { secureOnly: this.secureOnly, directOnly });
     if (!plan.length) return Promise.reject(new RemoteError(0, "no usable address", "unreachable"));
     return new Promise<Transport>((resolve, reject) => {
       let done = false;

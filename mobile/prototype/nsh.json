@@ -18,6 +18,7 @@
   },
   "ios": {
     "infoPlist": {
+      "NSBonjourServices": ["_gtree._tcp"],
       "NSLocalNetworkUsageDescription": "gtree connects straight to your computer on the same Wi-Fi, so handling your agents is fast and never goes through a server. / 同じ Wi-Fi のパソコンに直接つなぐため(速く、サーバーを経由しません)。 / 用来在同一个 Wi-Fi 下直连你的电脑:更快,而且不经过任何服务器。"
     }
   },

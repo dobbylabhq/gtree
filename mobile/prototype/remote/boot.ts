@@ -22,6 +22,7 @@ import { openAgent } from "../pages/open";
 import { toast } from "../ui/toast";
 import { deviceId, deviceNameFromUA } from "./device";
 import { migrateSecrets, secrets } from "./secret";
+import { canDiscover, discoverComputer } from "./discover";
 import { Remote, type RemoteConfig, RemoteError } from "./client";
 import { DELEGATE_PREFIX, isDelegateId, mapAgents, mapDelegates, mapLines, mapStarters } from "./map";
 import { isRelayBase, normalizeRoutes, type Route, type RouteKind } from "./route";
@@ -274,6 +275,8 @@ function startRemote(cfg: RemoteConfig) {
       showRouteNote(kind, switched);
     },
     onLink: (ok) => setLinkOk(ok),
+    // 局域网自动发现(App 里;网页版没有):局域网地址连不上 / 回到前台 / 走着中继时浏览几秒,找这台电脑的新地址
+    discover: canDiscover() ? () => discoverComputer(cfg.key) : undefined,
     onRoutes: (routes) => void rememberRoutes(cfg.key, routes),
     onPinned: (fp) => void rememberRoutes(cfg.key, undefined, fp),
     onHello: (h) => {
