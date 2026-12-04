@@ -1,0 +1,10 @@
+[package]
+name = "gtree-dnssd"
+version = "0.1.0"
+edition = "2021"
+description = "Bonjour(dns_sd)的最小封装:电脑上注册服务、手机 App 里浏览 + 解析。只在 Apple 平台有实现,别处返回 Unsupported"
+
+# 不用 workspace 继承:手机 App 的 Rust 模块(mobile/prototype/native,另一个 Cargo 工作区)按路径依赖它,
+# 那边还要编成 wasm(网页版),所以 libc 只在 Apple 平台上要
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+libc = "0.2"

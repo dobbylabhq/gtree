@@ -1,0 +1,18 @@
+{
+  "cases": [
+    {
+      "code": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "marker": "5fe057b1c3557583"
+    },
+    {
+      "code": "the-code",
+      "marker": "d8ee0985ec839c0e"
+    },
+    {
+      "code": "",
+      "marker": "c7982c33c3159468"
+    }
+  ],
+  "description": "局域网发现标记的固定向量(gtree-remote mdns.rs 生成,手机端 mdns.ts 必须逐项一致)",
+  "info": "gtree-mdns v1"
+}

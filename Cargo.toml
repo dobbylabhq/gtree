@@ -7,6 +7,7 @@ members = [
     "crates/gtree-net",
     "crates/gtree-sim",
     "crates/gtree-remote",
+    "crates/gtree-dnssd",
 ]
 resolver = "2"
 

@@ -10,6 +10,7 @@ mod http;
 pub mod ident;
 mod images;
 mod loopback;
+pub mod mdns;
 pub mod net;
 pub mod notify;
 pub mod push;

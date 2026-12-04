@@ -4135,6 +4135,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gtree-dnssd"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "gtree-net"
 version = "0.1.0"
 dependencies = [
@@ -4165,6 +4172,7 @@ dependencies = [
  "base64",
  "chacha20poly1305",
  "ed25519-dalek",
+ "gtree-dnssd",
  "hex",
  "hkdf",
  "hmac",
@@ -4177,6 +4185,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
+ "tracing",
  "tungstenite",
  "x25519-dalek",
 ]

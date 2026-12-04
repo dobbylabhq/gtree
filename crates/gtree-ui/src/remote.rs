@@ -209,6 +209,8 @@ pub(crate) struct RemoteState {
     roots: Arc<Mutex<Vec<PathBuf>>>,
     /// 中继隧道(开了中继才有)
     tunnel: Option<Tunnel>,
+    /// 局域网自动发现(开着局域网这条路时在 Bonjour 上注册 `_gtree._tcp`,只广播由连接码算出的短标记;丢掉即注销)
+    mdns: Option<gtree_remote::mdns::Advert>,
     /// 设置里「中继地址」「注册密钥」输入框(RootView 起服务时建,有窗口才能建)
     pub relay_input: Option<Entity<gpui_component::input::InputState>>,
     pub key_input: Option<Entity<gpui_component::input::InputState>>,
@@ -364,6 +366,7 @@ pub(crate) fn init(cx: &mut App) {
         rx: Some(rx),
         roots: Default::default(),
         tunnel: None,
+        mdns: None,
         relay_input: None,
         key_input: None,
         ts: None,
@@ -755,6 +758,11 @@ fn start(cx: &mut App) {
     if cfg!(debug_assertions) && std::env::var("GTREE_DEBUG_ALLOW_DEVICES").is_ok_and(|v| v == "1") {
         tracing::info!(url = %info.web_url, app = %info.app_url, "remote-debug entry");
     }
+    // 局域网自动发现:手机局域网地址连不上(电脑换了 IP)时浏览几秒就能找到新地址。换连接码 / 换地址都会重起服务,标记跟着换
+    st.mdns = info.entries.iter().find(|e| e.method == Method::Lan).and_then(|e| e.addr).and_then(|a| match a.ip() {
+        IpAddr::V4(ip) => gtree_remote::mdns::Advert::start(&token, ip, a.port()),
+        IpAddr::V6(_) => None,
+    });
     st.info = Some(info);
     tracing::info!("remote: listening on {addrs:?}");
     st.server = Some(server);
@@ -808,7 +816,8 @@ fn lan_changed(cx: &App, now: Option<Ipv4Addr>) -> bool {
 fn stop(cx: &mut App) {
     if cx.has_global::<RemoteState>() {
         let st = cx.global_mut::<RemoteState>();
-        // 先停隧道再停服务(隧道还在转发时本机服务不能先没了)
+        // 先注销局域网广播、停隧道,再停服务(隧道还在转发时本机服务不能先没了)
+        st.mdns = None;
         st.tunnel = None;
         st.server = None;
         st.info = None;

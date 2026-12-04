@@ -32,3 +32,6 @@ ed25519-dalek = "2.1"
 # Web Push(push.rs):VAPID 签名(ES256)+ 推送内容加密(RFC 8291:P-256 ECDH + AES-128-GCM)。同属 RustCrypto,和上面那批版本对齐
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 aes-gcm = "0.10"
+# 局域网自动发现(mdns.rs):Bonjour 注册 `_gtree._tcp`,只广播由连接码算出的短标记
+gtree-dnssd = { path = "../gtree-dnssd" }
+tracing = { workspace = true }
