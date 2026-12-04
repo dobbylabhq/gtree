@@ -145,6 +145,10 @@ including publishing the source of versions you distribute or offer over a netwo
 For use the AGPL does not allow, such as in a closed-source product, a commercial license is
 available. See [COMMERCIAL.md](COMMERCIAL.md).
 
+DobbyLab also offers optional hosted services — a relay we operate (so you don't need a Cloudflare
+account of your own), a managed team tier, and hosted deployment support. No feature of the
+software requires them; everything above works without them. See [COMMERCIAL.md](COMMERCIAL.md#hosted-services).
+
 Third-party components and trademarks are listed in [NOTICE.md](NOTICE.md).
 
 ## Acknowledgements

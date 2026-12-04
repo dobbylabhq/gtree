@@ -131,6 +131,9 @@ vendor/          打过补丁的 gpui-base(见 NOTICE.md)
 gtree 按 [GNU AGPL v3.0](LICENSE) 授权。可以使用、修改、再分发,商用也可以,但要遵守 AGPL:
 分发或通过网络提供的版本要公开源码。想闭源使用(做进不公开源码的产品等),可以购买商业授权,见 [COMMERCIAL.md](COMMERCIAL.md)。
 
+DobbyLab 另提供可选的托管服务 —— 我们运营的中继(不用自己开 Cloudflare 账号)、托管的团队档、私有部署支持。
+软件本身没有任何功能需要它们,不想用也不影响上面任何一项。见 [COMMERCIAL.md](COMMERCIAL.md#托管服务)。
+
 第三方组件与商标见 [NOTICE.md](NOTICE.md)。
 
 ## 致谢
