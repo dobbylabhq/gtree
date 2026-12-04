@@ -1,0 +1,53 @@
+[package]
+name = "gtree-ui"
+version = "0.5.0"
+edition = "2021"
+
+[[bin]]
+name = "gtree"
+path = "src/main.rs"
+
+[dependencies]
+gtree-core = { path = "../gtree-core" }
+gtree-net = { path = "../gtree-net" }
+gtree-sim = { path = "../gtree-sim" }
+gpui-term = { path = "../gpui-term" }
+gtree-remote = { path = "../gtree-remote" }
+gpui = { workspace = true }
+gpui_platform = { workspace = true }
+gpui_component = { workspace = true }
+gpui_kit_assets = { workspace = true }
+anyhow = { workspace = true }
+notify = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+# 首次启动引导:逐帧解动画 WebP(image-webp)、截图背板的缩小与模糊(image)。
+# 两者都已是 gpui 的依赖(Cargo.lock 里同一版本),不新增下载
+image = { version = "0.25", default-features = false }
+# Codex hook 的信任哈希(sha256);已在 Cargo.lock 里,不新增下载
+sha2 = "0.10"
+image-webp = "0.2"
+# 历史对话按「今天 / 昨天 / 近 7 天」分段要本地时区(localtime_r);已在 Cargo.lock 里,不新增下载
+libc = "0.2"
+# 文件页「跳到定义」:编辑器的定义接口用 LSP 的位置类型;已在 Cargo.lock 里(gpui-component 的依赖),不新增下载
+lsp-types = { version = "0.97", features = ["proposed"] }
+# `gtree <路径>` 转交给开着的界面:收请求的线程 → 主线程(gpui-term 也用它;已在 Cargo.lock 里,不新增下载)
+async-channel = "2"
+# 设置里手机连接的二维码
+qrcode = { version = "0.14", default-features = false }
+
+# macOS:运行时设置 Dock 图标(cargo run 直跑二进制时也显示 logo,而非默认 exec 图标)
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSImage", "NSResponder", "NSWindow", "NSWorkspace", "NSAccessibility", "NSDockTile", "NSAlert", "NSButton", "NSControl", "NSView", "NSCell", "block2"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSLocale", "NSArray", "NSString", "NSBundle", "NSError", "NSURL", "NSFileManager", "NSFormatter", "NSDateFormatter"] }
+# 原生通知(「AI 在等你」挂在 gtree 名下,不再走 osascript 归到「脚本编辑器」);两者已在 Cargo.lock 里,不新增下载
+objc2-user-notifications = { version = "0.3", features = ["block2"] }
+block2 = "0.6"
+# 系统确认框(NSAlert sheet)的结果从 AppKit 回调送回 GPUI 的异步任务
+futures-channel = "0.3"
+
+[dev-dependencies]
+regex = "1"

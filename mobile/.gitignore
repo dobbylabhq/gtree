@@ -1,0 +1,10 @@
+# 构建产物与截图不进仓库(重新打包:见 docs/mobile.md)
+prototype/dist-web/
+prototype/dist-ios/
+prototype/screenshots/
+node_modules/
+.nsh/
+spikes/terminal/out/
+spikes/terminal/nsh-mirror/
+spikes/terminal/bin/
+target/

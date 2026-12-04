@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""端到端测手机对话视图用的「假 claude」:
+- 起来后写一份会话记录(jsonl),调 gtree 的 hook 报 SessionStart(带 transcript_path);
+- 全屏画一个 `❯` 输入框和状态栏(⏵⏵ auto mode on),终端标题 ✳ / ◐ 跟着空闲 / 干活变;
+- 开括号粘贴;收到「粘贴 + 回车」就当一次提问:记进 jsonl、报 UserPromptSubmit,1.5 秒后写一段回答、报 Stop;
+- 粘贴进来的是图片路径时显示成 [Image #n](同真 Claude Code);
+- Esc、⇧Tab(轮换模式)和所有收到的字节记进 $FAKE_LOG。
+"""
+import json, os, select, subprocess, sys, termios, time, tty, uuid
+
+GTREE = os.environ.get("FAKE_GTREE", "gtree")
+LOG = os.environ.get("FAKE_LOG", "/tmp/fake-claude.log")
+cwd = os.getcwd()
+sid = str(uuid.uuid4())
+mangled = "".join(c if c.isalnum() else "-" for c in cwd)
+proj = os.path.join(os.environ["HOME"], ".claude", "projects", mangled)
+os.makedirs(proj, exist_ok=True)
+path = os.path.join(proj, sid + ".jsonl")
+modes = ["auto mode on", "manual mode on", "accept edits on", "plan mode on"]
+mode = 0
+busy = False
+draft = ""
+images = []
+answer_at = None
+pending_q = None
+
+
+def log(s):
+    with open(LOG, "a") as f:
+        f.write(f"{time.time():.3f} {s}\n")
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+
+
+def rec(obj):
+    obj.setdefault("uuid", str(uuid.uuid4()))
+    obj.setdefault("timestamp", now())
+    with open(path, "a") as f:
+        f.write(json.dumps(obj, ensure_ascii=False) + "\n")
+
+
+def hook(event, **kw):
+    payload = {"hook_event_name": event, "session_id": sid, "cwd": cwd, "transcript_path": path, **kw}
+    try:
+        subprocess.run([GTREE, "agent-event"], input=json.dumps(payload).encode(), timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        log(f"hook error {e}")
+
+
+def out(s):
+    os.write(1, s.encode())
+
+
+def draw():
+    title = ("◐ " if busy else "✳ ") + "假 claude"
+    shown = "".join(f"[Image #{i + 1}]" for i in range(len(images))) + draft
+    lines = ["假 claude(端到端测试)", f"会话 {sid[:8]}", ""]
+    if busy:
+        lines.append("✻ Thinking…")
+    out("\x1b]0;" + title + "\x07\x1b[H\x1b[2J" + "\r\n".join(lines))
+    out("\x1b[20;1H" + "─" * 60 + "\r\n❯ " + shown + "\r\n" + "─" * 60 + "\r\n  ⏵⏵ " + modes[mode] + " (shift+tab to cycle)")
+
+
+def submit(text, imgs):
+    global busy, answer_at, pending_q
+    content = [{"type": "text", "text": "".join(f"[Image #{i + 1}] " for i in range(len(imgs))) + text}]
+    for _ in imgs:
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}})
+    rec({"type": "user", "promptSource": "typed", "message": {"role": "user", "content": content if imgs else text}})
+    hook("UserPromptSubmit", prompt=text)
+    busy = True
+    pending_q = (text, len(imgs))
+    answer_at = time.time() + 1.5
+    log(f"SUBMIT text={text!r} images={len(imgs)}")
+
+
+def answer():
+    global busy, answer_at, pending_q
+    text, n = pending_q
+    rec({"type": "assistant", "thinkingDurationMs": 800, "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "", "signature": "x"}]}})
+    rec({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": f"收到:**{text}**" + (f"(还有 {n} 张图)" if n else "")}]}})
+    rec({"type": "system", "subtype": "turn_duration", "durationMs": 1500})
+    hook("Stop")
+    busy = False
+    answer_at = None
+    pending_q = None
+
+
+rec({"type": "attachment", "attachment": {"type": "skill_listing", "content": "- review: 审查当前改动\n- x-post: gtree 的 X 发帖专家", "skillCount": 2}})
+rec({"type": "user", "promptSource": "typed", "message": {"role": "user", "content": "你好,这是假 claude 的第一句"}})
+rec({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "你好!我是**假 claude**,用来测手机对话视图。"}]}})
+rec({"type": "system", "subtype": "turn_duration", "durationMs": 900})
+hook("SessionStart")
+log(f"START sid={sid} transcript={path}")
+
+old = termios.tcgetattr(0)
+tty.setraw(0)
+out("\x1b[?1049h\x1b[?2004h")
+draw()
+buf = b""
+try:
+    while True:
+        r, _, _ = select.select([0], [], [], 0.1)
+        if answer_at and time.time() >= answer_at:
+            answer()
+            draw()
+        if not r:
+            continue
+        d = os.read(0, 65536)
+        if not d:
+            break
+        log(f"RECV {d!r}")
+        buf += d
+        while buf:
+            if buf.startswith(b"\x1b[200~"):
+                end = buf.find(b"\x1b[201~")
+                if end < 0:
+                    break
+                p = buf[6:end].decode("utf-8", "replace")
+                buf = buf[end + 6:]
+                if p.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp")) and os.path.isfile(p):
+                    images.append(p)
+                    log(f"IMAGE {p}")
+                else:
+                    draft += p
+                draw()
+            elif buf.startswith(b"\x1b[Z"):
+                buf = buf[3:]
+                mode = (mode + 1) % len(modes)
+                log(f"SHIFT-TAB -> {modes[mode]}")
+                draw()
+            elif buf.startswith(b"\x1b"):
+                if len(buf) == 1:
+                    buf = b""
+                    log("ESC")
+                    if busy:
+                        rec({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}})
+                        busy = False
+                        answer_at = None
+                        pending_q = None
+                        hook("Stop")
+                    draw()
+                else:
+                    buf = buf[1:]
+            elif buf[:1] == b"\r":
+                buf = buf[1:]
+                if draft.strip() or images:
+                    submit(draft.strip(), images)
+                    draft = ""
+                    images = []
+                draw()
+            elif buf[:1] == b"\x03":
+                raise KeyboardInterrupt
+            else:
+                ch = buf[:1]
+                buf = buf[1:]
+                if ch == b"\x7f":
+                    draft = draft[:-1]
+                else:
+                    draft += ch.decode("utf-8", "ignore")
+                draw()
+except KeyboardInterrupt:
+    pass
+finally:
+    out("\x1b[?2004l\x1b[?1049l")
+    termios.tcsetattr(0, termios.TCSADRAIN, old)
+    hook("SessionEnd")

@@ -1,0 +1,81 @@
+[workspace]
+exclude = ["vendor"]
+members = [
+    "crates/gtree-core",
+    "crates/gtree-ui",
+    "crates/gpui-term",
+    "crates/gtree-net",
+    "crates/gtree-sim",
+    "crates/gtree-remote",
+]
+resolver = "2"
+
+[workspace.dependencies]
+gix = { version = "0.84", features = ["status", "blob-diff", "revision"] }
+# GPUI 用 Zed 发布到 crates.io 的快照(gpui-pre),gpui-component 也走 crates.io。
+# **四个版本必须一起升**:gpui-component 每个版本只保证和它指定的那一个 gpui-pre 快照能编译
+# (见它仓库根 Cargo.toml 的 `gpui = { package = "gpui-pre", version = "=x.y.z" }`),
+# 所以这里都用 `=` 精确锁定,别写成 `^`,否则 cargo update 会把它们升到互不兼容的组合。
+# 当前:gpui-pre 0.3.8(zed@279fe07)↔ gpui-component 0.7.1。
+gpui = { package = "gpui-pre", version = "=0.3.8" }
+# font-kit 是字体加载/光栅化后端，缺失会导致文字完全无法渲染（只剩形状/背景）。
+# features 须与 gpui-component 上游保持一致，避免 Cargo feature 统一问题。
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
+# tree-sitter 语法**不在 default features 里** —— 不开的话代码编辑器的高亮会静默回退成
+# 纯文本。只挑常用语言,避免把三十多个语法全编进来。
+gpui_component = { package = "gpui-component", version = "=0.7.1", features = [
+    "tree-sitter-rust",
+    "tree-sitter-javascript",
+    "tree-sitter-typescript",
+    "tree-sitter-tsx",
+    "tree-sitter-markdown",
+    "tree-sitter-html",
+    "tree-sitter-css",
+    "tree-sitter-python",
+    "tree-sitter-go",
+    "tree-sitter-bash",
+    "tree-sitter-toml",
+    "tree-sitter-yaml",
+    "tree-sitter-sql",
+    "tree-sitter-c",
+    "tree-sitter-cpp",
+    "tree-sitter-java",
+    "tree-sitter-ruby",
+    "tree-sitter-swift",
+    "tree-sitter-lua",
+    "tree-sitter-php",
+    "tree-sitter-kotlin",
+    "tree-sitter-zig",
+    "tree-sitter-make",
+    "tree-sitter-diff",
+] }
+gpui_kit_assets = { package = "gpui-kit-assets", version = "=0.7.1" }
+anyhow = "1"
+thiserror = "1"
+# 工作区文件监听(macOS FSEvents / Linux inotify / Windows ReadDirectoryChanges)。
+# 纯工作区改动(改代码、加未跟踪文件)不动 .git,光靠 .git 轮询发现不了,
+# 用它做到「改完代码立刻在工作台看到」(类 GitKraken)。
+notify = "6"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# 首次启动引导的动图逐帧解码、截图背板的模糊:不优化的话开发版解一帧要几十毫秒
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+# 模拟器画面每帧要缩小、拷贝几十万像素,不优化的话开发版一帧要几十毫秒(画面卡、拖动跟不上)
+[profile.dev.package.gtree-sim]
+opt-level = 3
+# 历史对话的索引要解析几 GB 的会话记录(没缓存时)/ 读几十 MB 的索引缓存:不优化的话 dev 窗口 ⌘Y 要等好久
+[profile.dev.package.serde_json]
+opt-level = 3
+
+# gtree 给 gpui-base(gpui-component 的底层 crate)打的补丁,源码在 vendor/gpui-base,版本号不变。
+# 改了代码编辑器「不换行时横向能滚多宽」:原来按字节最长的一行算(中文 3 字节只占 2 格),
+# 有长中文注释的文件里最宽的代码行右半截滚不到。改处都标了「gtree patch」。
+# 另一处:Markdown 预览(TextView)代码块的横向滚动(text/node.rs,上游的原生 overflow-x 在外层 list 里滚不动)。
+# **升级 gpui-component 时**:先看上游的 `TextWrapper` / `LineSummary` 是不是已经按显示宽度算了 ——
+# 修了就删掉这段和 vendor/gpui-base;没修就拿新版源码重新拷一份、照 CLAUDE.md 那条把补丁搬过去。
+[patch.crates-io]
+gpui-base = { path = "vendor/gpui-base" }

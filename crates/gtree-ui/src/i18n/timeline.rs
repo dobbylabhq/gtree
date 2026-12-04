@@ -1,0 +1,183 @@
+//! 时间线:agent 每一轮的记录 + 旧版快照。
+
+pub struct Timeline {
+    // 旧版快照
+    pub no_snapshots: fn(&str) -> String,
+    pub snapshots_hint: &'static str,
+    pub install_hint: &'static str,
+    pub no_label: &'static str,
+    pub rounds: fn(&str) -> String,
+    pub current: &'static str,
+    pub current_worktree: &'static str,
+    pub live_vs_round: fn(usize) -> String,
+    pub round_n: fn(usize) -> String,
+    pub first_round: &'static str,
+    pub vs_round: fn(usize) -> String,
+    pub rollback_here: &'static str,
+    pub back_to_timeline: &'static str,
+    pub legacy_note: &'static str,
+    pub legacy: &'static str,
+
+    // agent 时间线
+    pub reading: &'static str,
+    pub no_turns: fn(&str) -> String,
+    pub turns_hint: &'static str,
+    pub turns_hint2: &'static str,
+    /// 没连上 Claude Code 时的空状态
+    pub connect_title: &'static str,
+    pub connect_hint: &'static str,
+    pub no_prompt: &'static str,
+    pub no_files: &'static str,
+    /// 右面板「改动」下半的小标题
+    pub turns_heading: &'static str,
+    /// 一轮的第二行:「3 个文件 · root.rs 等」(文件数, 第一个文件名)
+    pub files_and: fn(usize, &str) -> String,
+    pub show_qa: fn(usize) -> String,
+    pub hide_qa: &'static str,
+    pub no_changed_turns: &'static str,
+    /// 系统注入的「后台任务结束」消息,不是用户的提问
+    pub task_done: fn(&str) -> String,
+    pub confirm_restore: &'static str,
+    /// 一轮详情里 AI 的回复太长时:展开 / 收起
+    pub reply_more: &'static str,
+    pub reply_less: &'static str,
+    pub restore: &'static str,
+    pub restore_warning: fn(usize) -> String,
+    pub turn_no_files: &'static str,
+
+    // `gtree snapshot` 子命令记下一轮后的系统通知
+    pub notify_changed: fn(u32) -> String,
+    pub notify_label: fn(&str, u32) -> String,
+}
+
+pub const EN: Timeline = Timeline {
+    no_snapshots: |wt| format!("{wt}: no snapshots yet"),
+    snapshots_hint: "Recorded automatically by the Claude hook when files change (up to 5 rounds)",
+    install_hint: "Run `gtree install-claude` to enable it everywhere",
+    no_label: "(no description)",
+    rounds: |wt| format!("{wt} · rounds:"),
+    current: "Current",
+    current_worktree: "Current working tree",
+    live_vs_round: |n| format!("Live working tree vs. round {n} — no changes means it matches that round"),
+    round_n: |n| format!("Round {n}"),
+    first_round: "First round (baseline, nothing earlier to compare)",
+    vs_round: |n| format!("Changes since round {n}"),
+    rollback_here: "Roll back to this round",
+    back_to_timeline: "Back to agent timeline",
+    legacy_note: "Legacy snapshots · recorded by `gtree snapshot`, no longer added",
+    legacy: "Legacy snapshots",
+
+    reading: "Loading…",
+    no_turns: |wt| format!("{wt}: nothing recorded yet"),
+    turns_hint: "Every time an AI finishes a turn in this worktree, gtree records the prompt, the reply and which files changed",
+    turns_hint2: "Each turn's changes are saved for 30 days (your branches and index are untouched) so you can roll back",
+    no_prompt: "(no prompt text)",
+    no_files: "· no files changed",
+    turns_heading: "AI turns",
+    files_and: |n, f| if n == 1 { format!("1 file · {f}") } else { format!("{n} files · {f} and more") },
+    show_qa: |n| if n == 1 { "Show 1 turn without file changes".into() } else { format!("Show {n} turns without file changes") },
+    hide_qa: "Hide turns without file changes",
+    no_changed_turns: "Claude hasn't changed any files here yet",
+    task_done: |s| if s.is_empty() { "Background task finished".into() } else { format!("Background task finished: {s}") },
+    confirm_restore: "Click again to restore",
+    reply_more: "Show all",
+    reply_less: "Show less",
+    restore: "Restore to this turn",
+    restore_warning: |n| {
+        format!(
+            "Puts the {n} file(s) this turn touched back to how they were when it ended. Other files, the index and branches are untouched"
+        )
+    },
+    turn_no_files: "This turn didn't change any files",
+
+    notify_changed: |n| if n == 1 { "1 file changed".into() } else { format!("{n} files changed") },
+    notify_label: |label, n| if n == 1 { format!("{label}  ·  1 file") } else { format!("{label}  ·  {n} files") },
+    connect_title: "Connect Claude Code and every turn the AI finishes shows up here",
+    connect_hint: "What changed and what was said are kept — if something breaks, roll back to any turn in one click",
+};
+
+pub const JA: Timeline = Timeline {
+    no_snapshots: |wt| format!("{wt}:スナップショットはまだありません"),
+    snapshots_hint: "ファイルを変更すると Claude の hook が自動で記録します(最大 5 ラウンド)",
+    install_hint: "`gtree install-claude` を実行すると全体で有効になります",
+    no_label: "(説明なし)",
+    rounds: |wt| format!("{wt} · ラウンド:"),
+    current: "現在",
+    current_worktree: "現在のワーキングツリー",
+    live_vs_round: |n| format!("現在のワーキングツリーと第 {n} ラウンドの差分。差分がなければそのラウンドと一致しています"),
+    round_n: |n| format!("第 {n} ラウンド"),
+    first_round: "最初のラウンド(基準。比較する前のラウンドなし)",
+    vs_round: |n| format!("第 {n} ラウンドからの変更"),
+    rollback_here: "このラウンドに戻す",
+    back_to_timeline: "agent タイムラインに戻る",
+    legacy_note: "旧スナップショット · `gtree snapshot` で記録(現在は追加されません)",
+    legacy: "旧スナップショット",
+
+    reading: "読み込み中…",
+    no_turns: |wt| format!("{wt}:まだ記録はありません"),
+    turns_hint: "この worktree で AI が 1 ターン答えるたびに、質問・回答・変更したファイルを gtree が記録します",
+    turns_hint2: "各ターンの変更は 30 日間保存され(ブランチやステージには触れません)、壊れても元に戻せます",
+    no_prompt: "(質問テキストなし)",
+    no_files: "· ファイル変更なし",
+    turns_heading: "AI の各ターン",
+    files_and: |n, f| if n == 1 { format!("1 ファイル · {f}") } else { format!("{n} ファイル · {f} など") },
+    show_qa: |n| format!("ファイル変更のない {n} ターンを表示"),
+    hide_qa: "ファイル変更のないターンを隠す",
+    no_changed_turns: "ここではまだファイルを変更していません",
+    task_done: |s| if s.is_empty() { "バックグラウンドタスク完了".into() } else { format!("バックグラウンドタスク完了:{s}") },
+    confirm_restore: "もう一度クリックで復元",
+    reply_more: "すべて表示",
+    reply_less: "折りたたむ",
+    restore: "このターンに復元",
+    restore_warning: |n| {
+        format!("このターンで変更された {n} ファイルを終了時の状態に戻します。ほかのファイル、ステージ、ブランチはそのままです")
+    },
+    turn_no_files: "このターンではファイルの変更はありません",
+
+    notify_changed: |n| format!("{n} ファイルを変更"),
+    notify_label: |label, n| format!("{label}  ·  {n} ファイル"),
+    connect_title: "Claude Code に接続すると、AI が答えたターンがここに並びます",
+    connect_hint: "変更したファイルもやり取りも残るので、壊れてもワンクリックで好きなターンに戻せます",
+};
+
+pub const ZH: Timeline = Timeline {
+    no_snapshots: |wt| format!("{wt}:暂无快照"),
+    snapshots_hint: "改动文件后由 Claude hook 自动记录(最多 5 轮)",
+    install_hint: "运行 `gtree install-claude` 可全局开启",
+    no_label: "(无描述)",
+    rounds: |wt| format!("{wt} · 轮次:"),
+    current: "当前",
+    current_worktree: "当前工作区",
+    live_vs_round: |n| format!("实时工作区 相对 第 {n} 轮的改动 —— 无改动即表示工作区与该轮一致"),
+    round_n: |n| format!("第 {n} 轮"),
+    first_round: "首轮(基线,无上一轮可比)",
+    vs_round: |n| format!("相对第 {n} 轮的改动"),
+    rollback_here: "回滚到此轮",
+    back_to_timeline: "回到 agent 时间线",
+    legacy_note: "旧版快照 · 由 `gtree snapshot` 记录,已不再新增",
+    legacy: "旧版快照",
+
+    reading: "读取中…",
+    no_turns: |wt| format!("{wt}:还没有记录"),
+    turns_hint: "AI 在这个 worktree 每答完一轮,gtree 都会记下提问、回复和改了哪些文件",
+    turns_hint2: "每一轮的改动都会存档(不动你的分支和暂存区),保留 30 天,改坏了能退回",
+    no_prompt: "(没有提问文字)",
+    no_files: "· 没改文件",
+    turns_heading: "AI 每一轮",
+    files_and: |n, f| if n == 1 { format!("1 个文件 · {f}") } else { format!("{n} 个文件 · {f} 等") },
+    show_qa: |n| format!("显示没改文件的 {n} 轮"),
+    hide_qa: "隐藏没改文件的轮次",
+    no_changed_turns: "这里 AI 还没改过文件",
+    task_done: |s| if s.is_empty() { "后台任务结束".into() } else { format!("后台任务结束:{s}") },
+    confirm_restore: "再点一次确认恢复",
+    reply_more: "展开全部",
+    reply_less: "收起",
+    restore: "恢复到这一轮",
+    restore_warning: |n| format!("会把这一轮动过的 {n} 个文件改回它结束时的样子;别的文件、暂存区和分支不动"),
+    turn_no_files: "这一轮没有改文件",
+
+    notify_changed: |n| format!("{n} 个文件改动"),
+    notify_label: |label, n| format!("{label}  ·  {n} 个文件"),
+    connect_title: "连上 Claude Code 后,AI 每答完一轮都会记在这里",
+    connect_hint: "改了哪些文件、说了什么都留着;改坏了,能一键退回到任意一轮",
+};

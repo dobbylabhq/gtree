@@ -1,0 +1,22 @@
+[package]
+name = "gpui-term"
+version = "0.1.0"
+edition = "2021"
+description = "A minimal embeddable terminal for GPUI: PTY + alacritty_terminal core, painted with GPUI"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+gpui = { workspace = true }
+# 终端协议解析、字符网格、滚动历史、PTY —— 最难也最不该自己写的部分
+alacritty_terminal = "0.26"
+# PTY 事件从读线程送进 GPUI 的异步任务;gpui 自己也依赖它,不额外增加编译
+async-channel = "2"
+# 关终端时结束整棵子进程树(kill / 信号)
+libc = "0.2"
+# 认链接:在「折行接起来」的逻辑行文字上跑(alacritty 自带的正则只能沿软折行搜)
+regex = "1"
+# 冻 / 解冻回滚时打一行(宿主 gtree 用 tracing 收日志)
+tracing = "0.1"
+
+[dev-dependencies]
+gpui_platform = { workspace = true }

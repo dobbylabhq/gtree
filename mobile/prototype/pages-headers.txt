@@ -1,0 +1,23 @@
+# Cloudflare Pages 的 _headers(部署前由 scripts 拷成 dist-web/gtree/_headers):页面不缓存、带哈希的文件永久缓存;不发 Referer(地址里的 #k= 本来也不会发)。
+/*
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+/app.*
+  Cache-Control: public, max-age=31536000, immutable
+/nsh.*
+  Cache-Control: public, max-age=31536000, immutable
+/nsh-*
+  Cache-Control: public, max-age=31536000, immutable
+/host.*
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/sw.js
+  Cache-Control: no-cache

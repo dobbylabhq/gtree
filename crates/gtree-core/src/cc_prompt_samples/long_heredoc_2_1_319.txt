@@ -1,0 +1,23 @@
+ │ this is line 49 of the generated file
+ │ this is line 50 of the generated file
+ │ this is line 51 of the generated file
+ │ this is line 52 of the generated file
+ │ this is line 53 of the generated file
+ │ this is line 54 of the generated file
+ │ this is line 55 of the generated file
+ │ this is line 56 of the generated file
+ │ this is line 57 of the generated file
+ │ this is line 58 of the generated file
+ │ this is line 59 of the generated file
+ │ this is line 60 of the generated file
+ │ EOF
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /private/tmp/ccsample/repo from
+      this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts
+      for you
+   4. No
+
+ Esc to cancel · Tab to amend

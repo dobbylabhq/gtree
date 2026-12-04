@@ -1,0 +1,14 @@
+[package]
+name = "gtree-ai"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gtree-core = { path = "../gtree-core" }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+futures = { workspace = true }

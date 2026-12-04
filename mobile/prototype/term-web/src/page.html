@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
+<title>terminal</title>
+<style>/*XTERM_CSS*/</style>
+<style>/*PAGE_CSS*/</style>
+</head>
+<body class="smart">
+<div id="wrap">
+  <div id="ownbar" role="button" hidden></div>
+  <div id="scroller">
+    <div id="hist"></div>
+    <div id="term"></div>
+  </div>
+  <div id="newpill" hidden data-i18n="newContent"></div>
+  <div id="links"></div>
+  <div id="toast" hidden></div>
+  <div id="ctrlhint" hidden data-i18n="ctrlNext"></div>
+  <div id="ccask" hidden>
+    <span class="q" data-i18n="ccAsk"></span>
+    <span id="cc-yes" class="warnbtn" data-i18n="ccYes"></span>
+    <span class="tip" data-i18n="ccTip"></span>
+  </div>
+  <div id="dpad" hidden data-i18n-label="dpad">
+    <div data-d="up" style="grid-area:u">↑</div>
+    <div data-d="left" style="grid-area:l">←</div>
+    <div data-d="right" style="grid-area:r">→</div>
+    <div data-d="down" style="grid-area:d">↓</div>
+  </div>
+  <div id="joy" hidden><i class="u">↑</i><i class="d">↓</i><i class="l">←</i><i class="r">→</i><b></b></div>
+  <div id="bar" role="toolbar" data-i18n-label="keysBar">
+    <div id="keys">
+      <div data-k="esc">Esc</div><div data-k="tab">Tab</div><div data-k="stab" class="two" data-i18n-label="modeKeyLabel">⇧Tab<small data-i18n="modeKey"></small></div>
+      <div data-k="dir" class="dir" data-i18n-label="dirKey"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/><path d="m9 5 3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg></div>
+      <div data-k="ctrl">Ctrl</div>
+      <div data-k="compose" class="icon" data-i18n-label="composeKey"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg></div>
+    </div>
+    <div id="fixed">
+      <div data-k="cc" class="cc">^C</div><div data-k="enter" class="enter">↩</div>
+    </div>
+  </div>
+  <div id="panel" hidden>
+    <div class="head">
+      <span class="title" data-i18n="panelTitle"></span>
+      <span class="hint" data-i18n="panelHint"></span>
+      <span id="panel-copy" class="btn" data-i18n="copy"></span>
+      <span id="panel-close" class="btn primary" data-i18n="done"></span>
+    </div>
+    <pre id="panel-text"></pre>
+  </div>
+</div>
+<script>/*PAGE_JS*/</script>
+</body>
+</html>

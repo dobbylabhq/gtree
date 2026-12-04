@@ -1,0 +1,11 @@
+{
+  "name": "gtree-noble-build",
+  "private": true,
+  "description": "重新生成 / 核对 ../noble.gen.ts:版本精确锁定、package-lock 带 integrity。用法:npm ci --ignore-scripts && node build.mjs(--check 只核对不写)",
+  "devDependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/ciphers": "2.4.0",
+    "esbuild": "0.25.12"
+  }
+}

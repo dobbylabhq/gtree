@@ -1,0 +1,24 @@
+{
+  "name": "gtree",
+  "id": "com.dobbylab.gtree",
+  "version": "0.1.0",
+  "build": 1,
+  "appearance": "system",
+  "schemes": ["gtree"],
+  "theme": "theme.json",
+  "capabilities": {
+    "network": { "hosts": ["*"] },
+    "clipboard": true,
+    "picker": true,
+    "speech": true,
+    "openUrl": true,
+    "webview": { "hosts": ["*"] },
+    "host": ["launch.*", "push.*"]
+  },
+  "ios": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "gtree connects straight to your computer on the same Wi-Fi, so handling your agents is fast and never goes through a server. / 同じ Wi-Fi のパソコンに直接つなぐため(速く、サーバーを経由しません)。 / 用来在同一个 Wi-Fi 下直连你的电脑:更快,而且不经过任何服务器。"
+    }
+  },
+  "web": { "host": "./host.js", "connect": ["*"] }
+}

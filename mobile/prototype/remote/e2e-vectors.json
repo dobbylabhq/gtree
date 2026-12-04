@@ -1,0 +1,59 @@
+{
+  "c2s_frames": [
+    {
+      "counter": 0,
+      "frame": "103203bd8d1f841e717067c1b0fde410fd5cf065bc3643e28a6bc3f2047ac0ede4951f3de197a8512cf6efc61db27ae23d550d879bc09a6ffe7cef80f363a0372c074278ca1c21eb5eb27037070a01b8a7767bbf1cb097ef5f66f02ab3de2810b3aeae30",
+      "nonce": "000000000000000000000000",
+      "plaintext": "{\"t\":\"hello\",\"device\":\"0123456789abcdef0123456789abcdef\",\"name\":\"iPhone · Safari\"}"
+    },
+    {
+      "counter": 1,
+      "frame": "108bb9862e92f3724b2e12c58ceccff2239a214a5ac1fd3d111dee99fb71e8dcf286918d5ee862694c061fafac0750a3d626f04b7d6e702949bb5e829d3b8ec0c4dfc8a4a083334c",
+      "nonce": "000000000000000000000001",
+      "plaintext": "{\"t\":\"req\",\"id\":\"1\",\"method\":\"GET\",\"path\":\"/api/hello\"}"
+    },
+    {
+      "counter": 2,
+      "frame": "1089e173865e0adc2f55985e617777fb49d6af3dfa83d5870aa9b6",
+      "nonce": "000000000000000000000002",
+      "plaintext": "中文 ✓"
+    }
+  ],
+  "client_private_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+  "client_public_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+  "code": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "description": "gtree-e2e v1 握手 / 帧的固定测试向量(桌面 Rust 生成,手机端 noble 必须逐项一致)。所有 *_hex 都是小写十六进制。",
+  "info_hex": "67747265652d6532652076317b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f130faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f2033333333333333333333333333333333333333333333333333333333333333334444444444444444444444444444444444444444444444444444444444444444",
+  "k_c2s_hex": "1e4115d975e70c13649ba1caf020ee08017dedffe337fddd50c2d33b19537b9e",
+  "k_conf_hex": "9cf3aeeca31351c7273850abac9f68984e423bdc342d1ae3f8e908b857e8be3e",
+  "k_s2c_hex": "6d230816f8d6012da0c9fba1ec982b52664ff72edcea746c1ad8dbc23e1ada1d",
+  "msg1_hex": "017b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f133333333333333333333333333333333333333333333333333333333333333333",
+  "msg2_hex": "020faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f204444444444444444444444444444444444444444444444444444444444444444",
+  "msg3_hex": "03b9be4dc935e19e198700844ee6b418ed3c661d2ef2136612653ce8a8d08f56e2",
+  "msg4_hex": "04126618d1ec2253766fdfc6a75af527858180525e0b8d6c1e57f4afe5b783023b",
+  "nd_hex": "4444444444444444444444444444444444444444444444444444444444444444",
+  "np_hex": "3333333333333333333333333333333333333333333333333333333333333333",
+  "s2c_frames": [
+    {
+      "counter": 0,
+      "frame": "100b04ca5e911b709e6455a4c8992a4d64f510b7baa6ef3f444a299a10d7101f88da5b0c44cf2f6b2354974713570a1a",
+      "nonce": "000000000000000000000000",
+      "plaintext": "{\"t\":\"state\",\"state\":\"allowed\"}"
+    },
+    {
+      "counter": 1,
+      "frame": "10f53e2efbb138ac60550aa80d2e29b3b0f229679f7d40c406a16fb978625e440d3e23275ca04ab9f3e52fefcaf9156bc4b29997db05f9d98803e4b05e6bdd99f8b62979b833294b2b731927ffeef4d5e69f28db514c3ab37489b600b66ff7f7",
+      "nonce": "000000000000000000000001",
+      "plaintext": "{\"t\":\"res\",\"id\":\"1\",\"status\":200,\"headers\":{\"content-type\":\"application/json\"}}"
+    }
+  ],
+  "salt_hex": "4ea46bc634df7b8022d8b7df0550109265853216cec8c276c5d1a1071449c3a7",
+  "server_private_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+  "server_public_hex": "0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20",
+  "shared_hex": "9e004098efc091d4ec2663b4e9f5cfd4d7064571690b4bea97ab146ab9f35056",
+  "spec": {
+    "frame": "0x10 || ChaCha20-Poly1305(key = 发送方向的密钥, nonce = 4 字节 0 || 64 位大端计数器(每方向从 0 起,不上线), aad = 0x10, plaintext = UTF-8 JSON)",
+    "handshake": "msg1 = 0x01||P||Np; msg2 = 0x02||D||Nd; shared = X25519; salt = SHA256('gtree-e2e-salt'||code); info = 'gtree-e2e v1'||P||D||Np||Nd; OKM = HKDF-SHA256(ikm=shared, salt, info, 96) = k_c2s||k_s2c||k_conf; msg3 = 0x03||HMAC-SHA256(k_conf, 'client'||msg1||msg2); msg4 = 0x04||HMAC-SHA256(k_conf, 'server'||msg1||msg2)",
+    "transport": "二进制 WS 消息;握手 4 条 + 数据帧都是一条 WS 二进制消息"
+  }
+}

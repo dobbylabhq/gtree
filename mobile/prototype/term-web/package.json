@@ -1,0 +1,13 @@
+{
+  "name": "gtree-term-web",
+  "private": true,
+  "description": "手机端终端页(xterm.js)的网页部分:打包成一个 HTML 字符串,写进 ../ui/terminal/page.gen.ts,由 <WebView html> 内联加载(离线可用,不走 CDN)。",
+  "scripts": { "build": "node build.mjs", "check": "npx --yes -p typescript@5.6.3 tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --lib es2022,dom,dom.iterable src/page.ts src/timeline.ts" },
+  "devDependencies": {
+    "@xterm/xterm": "6.0.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-webgl": "0.19.0",
+    "@xterm/addon-unicode11": "0.9.0",
+    "esbuild": "0.25.12"
+  }
+}

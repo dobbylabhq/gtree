@@ -1,0 +1,25 @@
+[package]
+name = "gtree-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gix = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+libc = "0.2"
+regex = "1"
+# 授权提示指纹(cc_prompt.rs);workspace 里 gtree-remote 已经在用同一版
+sha2 = "0.10"
+# 中断识别解析「resets 5am (Asia/Shanghai)」的时区(interrupt.rs)。gix-date 已经带着同一版(默认特性、读系统时区库),不多编任何东西
+jiff = "0.2"
+# 代码跳转的符号索引(symbols.rs)。版本和 gpui-component 高亮用的那几份对齐,不多带一份语法进包
+tree-sitter = "0.26"
+tree-sitter-rust = "0.24"
+tree-sitter-javascript = "0.23"
+tree-sitter-typescript = "0.23"
+tree-sitter-python = "0.23"
+tree-sitter-go = "0.23"

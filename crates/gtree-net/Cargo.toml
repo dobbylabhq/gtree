@@ -1,0 +1,26 @@
+[package]
+name = "gtree-net"
+version = "0.1.0"
+edition = "2021"
+description = "gtree 的 agent 协作网络:跨项目账本、项目依赖、给 agent 的「看 / 问 / 托」与 MCP 服务"
+
+[dependencies]
+gtree-core = { path = "../gtree-core" }
+gix = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+toml = "1.1.7"
+# 队友之间的签名与加密(team_crypto):身份签名 ed25519、留言给收件人加密 x25519 + ChaCha20-Poly1305
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
+x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+chacha20poly1305 = "0.10"
+sha2 = "0.10"
+libc = "0.2"
+rand_core = { version = "0.6", features = ["getrandom"] }
+hex = "0.4"
+gtree-sim = { path = "../gtree-sim" }
+# 模拟器截图以 MCP image content 返回;已在 Cargo.lock 里,不新增下载
+base64 = "0.22"

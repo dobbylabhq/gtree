@@ -1,0 +1,25 @@
+target/
+.env
+*.lock.bak
+_research/
+
+# macOS 噪声
+.DS_Store
+
+# JS / 前端子项目产物(子项目通常自带 .gitignore,这里在仓库根兜底)
+node_modules/
+dist/
+
+# Claude Code 子 agent 的临时 worktree(isolation: worktree),不是项目文件
+.claude/worktrees/
+
+# wrangler 本地缓存(dev / d1 --local;在仓库根跑 wrangler 也会生成一份)
+.wrangler/
+infra/dl-worker/.wrangler/
+infra/dl-worker/.dev.vars
+
+# X 运营配图:渲染产物(render.mjs 随时能重生成)、视频帧 —— 二进制大文件不进 git
+marketing/x/media/out/
+marketing/x/media/handoff-real/frames/
+# 本机的 Claude Code 命令授权记录
+.claude/settings.local.json

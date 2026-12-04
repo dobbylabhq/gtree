@@ -1,0 +1,90 @@
+{
+  "name": "gtree mobile",
+  "cssVars": {
+    "theme": {
+      "radius": "12px",
+      "radius-card": "18px",
+      "radius-control": "10px"
+    },
+    "light": {
+      "background": "#f5f5f4",
+      "foreground": "#1c1917",
+      "card": "#ffffff",
+      "card-foreground": "#1c1917",
+      "popover": "#ffffff",
+      "popover-foreground": "#1c1917",
+      "primary": "#1c1917",
+      "primary-foreground": "#fafaf9",
+      "secondary": "#ecebe9",
+      "secondary-foreground": "#1c1917",
+      "muted": "#ecebe9",
+      "muted-foreground": "#6b6862",
+      "accent": "#e7e5e2",
+      "accent-foreground": "#1c1917",
+      "destructive": "#dc2626",
+      "border": "#e2e0dc",
+      "input": "#d6d3ce",
+      "ring": "#a8a29e",
+
+      "danger": "#dc2626",
+      "warn": "#b45309",
+      "ai": "#2f5d67",
+      "ok": "#15803d",
+      "on-danger": "#ffffff",
+      "thumb": "#ffffff",
+
+      "term": "#16181b",
+      "term-raised": "#202328",
+      "term-fg": "#e6e4df",
+      "term-dim": "#8a8f98",
+      "term-ai": "#8cc3cc",
+      "term-warn": "#fbbf24",
+      "term-danger": "#f87171",
+      "term-ok": "#4ade80",
+      "term-border": "#2c3036",
+
+      "glass": "#ffffffd9",
+      "scrim": "#00000059"
+    },
+    "dark": {
+      "background": "#0f0f10",
+      "foreground": "#f2f1ee",
+      "card": "#1a1a1c",
+      "card-foreground": "#f2f1ee",
+      "popover": "#1f1f22",
+      "popover-foreground": "#f2f1ee",
+      "primary": "#f2f1ee",
+      "primary-foreground": "#121212",
+      "secondary": "#29292c",
+      "secondary-foreground": "#f2f1ee",
+      "muted": "#232326",
+      "muted-foreground": "#9b9894",
+      "accent": "#2c2c30",
+      "accent-foreground": "#f2f1ee",
+      "destructive": "#f87171",
+      "border": "#2c2c30",
+      "input": "#3a3a3f",
+      "ring": "#57534e",
+
+      "danger": "#f87171",
+      "warn": "#fbbf24",
+      "ai": "#8cc3cc",
+      "ok": "#4ade80",
+      "on-danger": "#1a0505",
+      "thumb": "#f2f1ee",
+
+      "term": "#0b0c0e",
+      "term-raised": "#16181b",
+      "term-fg": "#e6e4df",
+      "term-dim": "#878c95",
+      "term-ai": "#8cc3cc",
+      "term-warn": "#fbbf24",
+      "term-danger": "#f87171",
+      "term-ok": "#4ade80",
+      "term-border": "#24272c",
+
+      "glass": "#1a1a1cd9",
+      "scrim": "#0000008c"
+    }
+  }
+}

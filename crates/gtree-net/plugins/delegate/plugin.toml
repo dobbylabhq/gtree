@@ -1,0 +1,34 @@
+name = "delegate"
+title = "委派"
+title_en = "Delegate"
+description = "委派:把一件完整的任务交给另一个 worktree 上新开的 agent(Claude Code / Codex / Antigravity),等它做完把结论交回给你。gtree 会先弹卡片请用户批准,批准后才开始。适合能独立完成、和你手上的活不冲突的事(比如「前端那条线把接口调用改成新字段」)。task 要写清楚:目标、相关文件、验收标准、做完要汇报什么 —— 对方只看得到你写进去的内容。别委派到你自己所在的 worktree。"
+description_en = "Delegate: hand a complete task to a new agent (Claude Code, Codex, or Antigravity) opened in another worktree, and get its conclusion back when it's done. gtree first shows the user a card to approve; nothing starts until they do. Good for work that can be done independently and doesn't collide with yours (e.g. \"on the frontend line, switch the API calls to the new field\"). Write the task fully: goal, relevant files, acceptance criteria, what to report back — it only sees what you put there. Don't delegate to your own worktree."
+run = "run.sh"
+timeout_minutes = 60
+
+[[params]]
+name = "worktree"
+type = "string"
+required = true
+description = "交给哪条线:路径,或「项目/worktree」「worktree」名字"
+description_en = "Which line of work: a path, or a \"project/worktree\" or \"worktree\" name"
+
+[[params]]
+name = "task"
+type = "string"
+required = true
+description = "交给它的任务(作为它的第一句话)"
+description_en = "The task (sent as its first message)"
+
+[[params]]
+name = "agent"
+type = "string"
+enum = ["claude", "codex", "antigravity"]
+description = "用哪个 agent,默认 claude"
+description_en = "Which agent, default claude"
+
+[[params]]
+name = "wait"
+type = "boolean"
+description = "要不要等它做完再返回,默认 true;false 时开好就返回,之后用 wait_tab_idle 取结论"
+description_en = "Wait for it to finish before returning, default true; with false it returns once started — get the conclusion later with wait_tab_idle"

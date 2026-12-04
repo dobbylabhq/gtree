@@ -1,0 +1,7 @@
+# gitleaks 配置:在默认规则上,只放行用固定种子生成的公开测试向量
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fixed test vectors derived from dummy seeds (0x11.., 0x77..), not real keys"
+paths = ['''(^|/)mobile/prototype/remote/ident-vectors\.json$''']

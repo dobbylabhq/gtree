@@ -1,0 +1,34 @@
+[package]
+name = "gtree-remote"
+version = "0.1.0"
+edition = "2021"
+description = "gtree 的手机远程控制服务:局域网 HTTP + WebSocket(不依赖 GPUI、不引入 tokio)。界面进程实现 Host 把 agent 状态和终端喂给它"
+
+[dependencies]
+# WebSocket 帧协议。握手自己做(见 server.rs:要给 TCP 流设读超时、同一线程里又读又写,tiny_http 的 upgrade 交出来的流办不到)
+tungstenite = { version = "0.30", features = ["native-tls"] }
+# 解析请求头(只解析,不做服务器)
+httparse = "1"
+serde_json = "1"
+# 连接码比较要常量时间;256 位随机数
+subtle = "2.6"
+rand_core = { version = "0.6", features = ["getrandom"] }
+hex = "0.4"
+# Tailscale 检测读网卡地址(getifaddrs),不起子进程
+libc = "0.2"
+# 手机上看终端里的图片路径:按屏幕宽度缩好再发(png / jpeg / gif / webp)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# 中继隧道:路由令牌由连接码单向推导(sha256);body 在协议 1 里是 base64
+sha2 = "0.10"
+base64 = "0.22"
+native-tls = "0.2"
+# 端到端加密(RustCrypto;gtree-net 里已用的同一批版本)
+x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+hkdf = "0.12"
+hmac = "0.12"
+chacha20poly1305 = "0.10"
+# 设备身份(B13 第 5 步):手机用自己的 Ed25519 密钥对握手记录签名,电脑验签(gtree-net 已用同一版本)
+ed25519-dalek = "2.1"
+# Web Push(push.rs):VAPID 签名(ES256)+ 推送内容加密(RFC 8291:P-256 ECDH + AES-128-GCM)。同属 RustCrypto,和上面那批版本对齐
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+aes-gcm = "0.10"

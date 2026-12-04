@@ -1,0 +1,99 @@
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none"
+     xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     role="img" aria-label="gtree logo">
+  <defs>
+    <!-- 黑底:中心微亮径向渐变 -->
+    <radialGradient id="bg" cx="50%" cy="42%" r="72%">
+      <stop offset="0%" stop-color="#16181d"/>
+      <stop offset="55%" stop-color="#0d0e11"/>
+      <stop offset="100%" stop-color="#070708"/>
+    </radialGradient>
+
+    <!-- 三色相邻渐变:青 → 蓝 → 靛(过渡顺滑) -->
+    <linearGradient id="tri" x1="92" y1="92" x2="168" y2="168" gradientUnits="userSpaceOnUse">
+      <stop offset="0%"   stop-color="#2dd4bf"/>
+      <stop offset="50%"  stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="triFaint" x1="40" y1="60" x2="216" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%"   stop-color="#2dd4bf"/>
+      <stop offset="50%"  stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+
+    <!-- 卫星发光:模糊光晕 + 实心核心(突出、明亮) -->
+    <filter id="soft" x="-160%" y="-160%" width="420%" height="420%">
+      <feGaussianBlur stdDeviation="2.8" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 卫星轨道(倾斜椭圆),供粒子 animateMotion 跟随 -->
+    <path id="orbitA" d="M204 97.3 A82 34 -22 0 1 52 158.7 A82 34 -22 0 1 204 97.3 Z"/>
+    <path id="orbitB" d="M169.4 143 A44 84 20 0 1 86.6 113 A44 84 20 0 1 169.4 143 Z"/>
+
+    <style>
+      @keyframes breathe { 0%,100%{transform:scale(1)} 50%{transform:scale(1.022)} }
+      #logo { transform-box: fill-box; transform-origin: center;
+              animation: breathe 5.4s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        #logo { animation: none; }
+        .sat animateMotion { display: none; }
+      }
+    </style>
+  </defs>
+
+  <!-- Apple Big Sur 图标网格:内容占画布 80.5%(squircle 206/256),四周各留 25px(=1024 画布的 100px)
+       透明安全边距,与系统/网易云等 App 在 Dock 中视觉等大。原设计按 244/256 绘制,整体等比缩放。 -->
+  <g transform="translate(19.934 19.934) scale(0.844262)">
+
+  <!-- 黑底 squircle -->
+  <rect x="6" y="6" width="244" height="244" rx="60" fill="url(#bg)"/>
+  <rect x="6.5" y="6.5" width="243" height="243" rx="59.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.06"/>
+
+  <g id="logo">
+    <!-- 轨道线 -->
+    <use href="#orbitA" xlink:href="#orbitA" fill="none"
+         stroke="url(#triFaint)" stroke-width="1.6" stroke-opacity="0.5"/>
+    <use href="#orbitB" xlink:href="#orbitB" fill="none"
+         stroke="url(#triFaint)" stroke-width="1.6" stroke-opacity="0.44"/>
+
+    <!-- 字母 G:圆润描边 -->
+    <path d="M162 108 A40 40 0 1 0 162 148 L162 128 L138 128"
+          fill="none" stroke="url(#tri)" stroke-width="9"
+          stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- 环绕光粒子(卫星)。cx/cy 给出轨道上的静态初始位置——
+         不执行动画的渲染器(VS Code 预览 / PNG 导出 / 图标)也能正确显示。 -->
+    <g filter="url(#soft)">
+      <!-- 轨道 A:青、蓝两颗,顺向 -->
+      <circle class="sat" cx="204" cy="97.3" r="4" fill="#2dd4bf" opacity="1">
+        <animateMotion dur="16s" repeatCount="indefinite" calcMode="linear" begin="0s">
+          <mpath href="#orbitA" xlink:href="#orbitA"/>
+        </animateMotion>
+      </circle>
+      <circle class="sat" cx="52" cy="158.7" r="3.4" fill="#38bdf8" opacity="0.95">
+        <animateMotion dur="16s" repeatCount="indefinite" calcMode="linear" begin="-8s">
+          <mpath href="#orbitA" xlink:href="#orbitA"/>
+        </animateMotion>
+      </circle>
+      <!-- 轨道 B:靛、蓝两颗,交叉环绕 -->
+      <circle class="sat" cx="169.4" cy="143" r="3.8" fill="#818cf8" opacity="1">
+        <animateMotion dur="21s" repeatCount="indefinite" calcMode="linear" begin="-3s">
+          <mpath href="#orbitB" xlink:href="#orbitB"/>
+        </animateMotion>
+      </circle>
+      <circle class="sat" cx="86.6" cy="113" r="3" fill="#38bdf8" opacity="0.9">
+        <animateMotion dur="21s" repeatCount="indefinite" calcMode="linear" begin="-13s">
+          <mpath href="#orbitB" xlink:href="#orbitB"/>
+        </animateMotion>
+      </circle>
+    </g>
+  </g>
+
+  </g>
+</svg>

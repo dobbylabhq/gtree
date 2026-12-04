@@ -1,0 +1,22 @@
+[package]
+name = "gtree-sim"
+version = "0.1.0"
+edition = "2021"
+description = "gtree 内置的 iOS 模拟器:建 / 开 / 关设备(xcrun simctl)、读画面与发触摸(Xcode 自带的 CoreSimulator / SimulatorKit)"
+
+[dependencies]
+anyhow = { workspace = true }
+tracing = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+# 截图存 PNG;image 已在 Cargo.lock 里(gpui 的依赖),不新增下载
+image = { version = "0.25", default-features = false, features = ["png"] }
+# sim_app_data 只读地看 App 的 sqlite;gtree-net 已在用同一版本,不新增下载
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# 只用它接住 ObjC 异常(设备关机等情况下 CoreSimulator 会抛,穿过 Rust 栈会让进程崩掉)
+objc2 = { version = "0.6", features = ["exception"] }
+# 无障碍读取要传 block 给 CoreSimulator(带签名,见 ax_read.rs);已在 Cargo.lock 里
+block2 = "0.6"
