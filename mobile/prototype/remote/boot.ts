@@ -1,11 +1,12 @@
 // 启动:决定数据从哪来(演示 / 真连 / 引导页),并把 Remote 接到 store 上。
 //   ?demo=1 → 演示(优先)
-//   地址里有 #k=<连接码> → 存进 Storage、从地址抹掉、真连
-//   Storage 里有上次的连接码 → 真连
+//   地址里有 #k=<连接码> → 存下来、从地址抹掉、真连
+//   存着上次的连接码 → 真连
+// 连接配置(连接码、路线、电脑指纹)App 里存钥匙串、网页版存 Storage(secret.ts;老版本存在 Storage 里的第一次打开时搬进钥匙串)。
 //   都没有 → 引导页「扫电脑上的二维码连接」+「先看看演示」
 // App(iOS,nsh 打包)没有页面宿主:配对链接是 `gtree://pair?…`(系统相机扫电脑上的二维码打开 App),前后台走 nsh 的 `lifecycle()`;
 // 网页版照旧读地址栏、听宿主的 visible / hidden。两边回到前台都走 `Remote.resume`(离开久了换新通道,不久就快速探活)。
-import { host, Image, pixelRatio, Storage, UrlScheme, windowSize } from "nsh";
+import { host, Image, pixelRatio, UrlScheme, windowSize } from "nsh";
 import { loadLangPref, setDesktopLang, setLangPref, t, tr } from "../i18n";
 import { langOf } from "../i18n/lang";
 import type { Agent } from "../data";
@@ -20,6 +21,7 @@ import { nav } from "../nav";
 import { openAgent } from "../pages/open";
 import { toast } from "../ui/toast";
 import { deviceId, deviceNameFromUA } from "./device";
+import { migrateSecrets, secrets } from "./secret";
 import { Remote, type RemoteConfig, RemoteError } from "./client";
 import { DELEGATE_PREFIX, isDelegateId, mapAgents, mapDelegates, mapLines, mapStarters } from "./map";
 import { isRelayBase, normalizeRoutes, type Route, type RouteKind } from "./route";
@@ -146,7 +148,7 @@ export async function switchBack() {
 
 async function loadConfig(): Promise<StoredConfig | null> {
   try {
-    const raw = await Storage.getItem(STORE_KEY);
+    const raw = await secrets.get(STORE_KEY);
     if (!raw) return null;
     const c = JSON.parse(raw) as StoredConfig;
     return c && c.base && c.key ? c : null;
@@ -156,7 +158,7 @@ async function loadConfig(): Promise<StoredConfig | null> {
 }
 async function saveConfig(c: StoredConfig) {
   try {
-    await Storage.setItem(STORE_KEY, JSON.stringify(c));
+    await secrets.set(STORE_KEY, JSON.stringify(c));
   } catch {
     /* 存不下也能这次用 */
   }
@@ -167,7 +169,7 @@ async function rememberName(key: string, name: string) {
 }
 async function forgetConfig() {
   try {
-    await Storage.removeItem(STORE_KEY);
+    await secrets.remove(STORE_KEY);
   } catch {
     /* 没存过 */
   }
@@ -610,6 +612,8 @@ export async function connectFromLink(text: string): Promise<boolean> {
 
 export async function boot() {
   await loadLangPref();
+  // App:老版本存在 Storage(明文文件)里的连接码、设备钥匙先搬进钥匙串(搬不成的留着,下次再搬)
+  await migrateSecrets();
   // App:系统相机扫电脑上的二维码 → `gtree://pair?k=…&v=2&…` 打开 App(启动时的那一个也会排队交过来)
   UrlScheme.on("open", ({ url }) => {
     void connectFromLink(url).then((ok) => {

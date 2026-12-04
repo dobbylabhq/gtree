@@ -31,6 +31,12 @@ if [ -z "${CC_wasm32_unknown_unknown:-}" ] && [ -x /opt/homebrew/opt/llvm/bin/cl
   export AR_wasm32_unknown_unknown=/opt/homebrew/opt/llvm/bin/llvm-ar
 fi
 
+# App 自带的 Rust 模块(mobile/prototype/native:钥匙串、局域网发现;网页版里编成 wasm、报「不可用」)用哪份 nsh 源码:
+# 按 NSH 所在的 nsh 仓库写 .cargo/config.toml(见 mobile-native-setup.sh)。NSH 不是从仓库编出来的就照 crates.io 上同版本的编
+NSH="${NSH_BIN}" "${ROOT}/scripts/mobile-native-setup.sh" || echo "  (没找到 nsh 源码,native 模块按 crates.io 上的 nsh 编)"
+# 这台开发机的 cargo 默认用 cranelift 编本地 crate,有的 crate 编不过(见 CLAUDE.md「踩过的坑」)
+export CARGO_DEV_CRANELIFT="${CARGO_DEV_CRANELIFT:-0}"
+
 rm -rf "${OUT}/gtree"
 (cd "${APP}" && "${NSH_BIN}" package --target web -o "${OUT}" .)
 SITE="${OUT}/gtree"

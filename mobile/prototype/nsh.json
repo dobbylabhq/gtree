@@ -7,6 +7,7 @@
   "icon": { "ios": "assets/icon-ios.png" },
   "schemes": ["gtree"],
   "theme": "theme.json",
+  "rust": "native",
   "capabilities": {
     "network": { "hosts": ["*"] },
     "clipboard": true,

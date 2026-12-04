@@ -1,0 +1,27 @@
+[package]
+name = "gtree-native"
+version = "0.1.0"
+edition = "2021"
+description = "gtree 手机 App 自带的原生模块(nsh.json \"rust\": \"native\"):钥匙串、局域网发现(Bonjour)。网页版里这些都报不可用,TS 自动退回"
+publish = false
+
+# 自己是一个工作区(不进 gtree 根工作区:那边没有 nsh,而且 nsh 会给 App 另生成一个工作区来编它)
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# nsh 按版本写;本机用哪份 nsh 源码由 mobile/prototype/.cargo/config.toml 的 [patch.crates-io] 决定(不进 git,
+# scripts/mobile-native-setup.sh 按 NSH 命令所在的 nsh 仓库生成;build-mobile-web.sh / build-mobile-ios.sh 会先跑它)。
+# 不直接写 path:nsh 仓库在每台机器上的位置不同,软链又会让 cargo 找错工作区(继承不到 edition)。
+nsh-core = "0.5.0"
+
+# Bonjour 浏览(只在 Apple 平台有实现;网页版的 wasm 里不要它)
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+gtree-dnssd = { path = "../../../crates/gtree-dnssd" }
+
+# 钥匙串只在 iOS 上用(Security.framework 自己声明 FFI,CF 类型用 core-foundation)
+[target.'cfg(target_os = "ios")'.dependencies]
+core-foundation = "0.10"
+core-foundation-sys = "0.8"

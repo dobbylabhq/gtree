@@ -3,10 +3,12 @@
 //
 // 钥匙放哪(按顺序找,找到就一直用它,身份不能变):
 //   1) IndexedDB 里的 WebCrypto 不可导出密钥(浏览器支持 Ed25519 时新生成的都放这;私钥连这个页面自己的脚本都导不出来)
-//   2) Storage 里的种子(`gtree.device.seed`,浏览器 / App 没有 WebCrypto Ed25519 或 IndexedDB 时),用 noble 签
+//   2) 存下来的种子(`gtree.device.seed`,浏览器 / App 没有 WebCrypto Ed25519 或 IndexedDB 时),用 noble 签。
+//      App 里存钥匙串、网页版存 Storage(secret.ts;老版本存在 Storage 里的第一次打开时搬进钥匙串)
 // 升级前生成的随机 id(`gtree.device`)保留着:hello 的 device 字段继续报它 —— 新电脑据此把老记录绑到这把钥匙(不用重新配对),
 // 老电脑照旧按它认。
-import { platform, Storage } from "nsh";
+import { platform } from "nsh";
+import { secrets } from "./secret";
 import { ed25519 } from "./vendor/noble";
 import { type Identity, keyId, setIdentityProvider } from "./ident";
 
@@ -28,7 +30,7 @@ export function deviceNameFromUA(ua: string | undefined): string {
 /** hello 里报的 device:升级前配对过的老 id(有就用它),否则是公钥算出的 id。都拿不到(存储不可用)时退回一次性随机 id。 */
 export async function deviceId(): Promise<string> {
   try {
-    const old = await Storage.getItem(KEY);
+    const old = await secrets.get(KEY);
     if (old && /^[0-9a-f]{32}$/.test(old)) return old;
   } catch {
     /* 读不到就看钥匙 */
@@ -114,7 +116,7 @@ async function webCreate(): Promise<Identity | undefined> {
   return webLoad();
 }
 
-// ───────── noble + Storage 里的种子 ─────────
+// ───────── noble + 存下来的种子(App:钥匙串;网页:Storage) ─────────
 
 function nobleIdentity(seed: Uint8Array): Identity {
   const pub = ed25519.getPublicKey(seed);
@@ -122,13 +124,13 @@ function nobleIdentity(seed: Uint8Array): Identity {
 }
 
 async function nobleLoad(): Promise<Identity | undefined> {
-  const s = await Storage.getItem(SEED);
+  const s = await secrets.get(SEED);
   return s && /^[0-9a-f]{64}$/.test(s) ? nobleIdentity(fromHex(s)) : undefined;
 }
 
 async function nobleCreate(): Promise<Identity | undefined> {
   const seed = ed25519.utils.randomSecretKey();
-  await Storage.setItem(SEED, toHex(seed));
+  await secrets.set(SEED, toHex(seed));
   // 同样读回核对:存不下的话每次打开都是新身份,还不如按旧手机连
   return nobleLoad();
 }

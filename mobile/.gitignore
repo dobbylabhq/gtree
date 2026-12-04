@@ -8,3 +8,5 @@ spikes/terminal/out/
 spikes/terminal/nsh-mirror/
 spikes/terminal/bin/
 target/
+prototype/.cargo/
+prototype/native/Cargo.lock
