@@ -42,6 +42,11 @@ pub struct PortProc {
     pub scratch_session: Option<String>,
     /// 是某个 App 自己的端口(可执行文件在 `.app` 里,如微信、Chrome),和项目无关
     pub app_bundle: bool,
+    /// 环境变量里的 `GTREE_TAB`:它是 gtree 哪个终端标签里(的 agent)开的。agent 用 `nohup … &` 起的服务
+    /// 父进程链早就断到 launchd 了,但环境变量一路继承下来,标签对得上就知道是谁开的、那个标签还在不在
+    pub env_tab: Option<String>,
+    /// 环境变量里的 `CLAUDE_CODE_SESSION_ID`:哪个 Claude Code 会话开的
+    pub env_session: Option<String>,
     /// 关掉它时实际要停的进程:往上找到这一组的根(`npm exec vite` 里的 npm、`bun run dev` 里的 bun),
     /// 只停监听的那个子进程的话,外面那层包装常常会再拉起来或留着
     pub stop_root: u32,
@@ -101,7 +106,12 @@ fn build(
     let unattended = !row.tty && agent_pid.is_none() && !ancestors.iter().any(held);
     let cwd = process_cwd(pid);
     let scratch_session = cwd.as_deref().and_then(scratch_session_of);
+    let env = process_env(pid, &["GTREE_TAB", "CLAUDE_CODE_SESSION_ID"]);
+    let mut env = env.into_iter();
+    let (env_tab, env_session) = (env.next().flatten(), env.next().flatten());
     Some(PortProc {
+        env_tab,
+        env_session,
         pid,
         name,
         command: row.command.clone(),
@@ -345,6 +355,63 @@ fn exe_path(_pid: u32) -> Option<String> {
     None
 }
 
+/// 读进程环境变量里的这几个(按 `keys` 的顺序返回,没有的是 None)。只读得到当前用户自己的进程。
+pub fn process_env(pid: u32, keys: &[&str]) -> Vec<Option<String>> {
+    let raw = raw_env(pid).unwrap_or_default();
+    keys.iter()
+        .map(|k| {
+            let pre = format!("{k}=");
+            raw.iter().rev().find_map(|e| e.strip_prefix(&pre)).filter(|v| !v.is_empty()).map(str::to_string)
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn raw_env(pid: u32) -> Option<Vec<String>> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
+    let mut size: libc::size_t = 0;
+    // SAFETY:先问大小,再按大小分配缓冲区
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) } != 0 || size == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; size];
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) } != 0 {
+        return None;
+    }
+    buf.truncate(size);
+    parse_procargs2(&buf)
+}
+
+#[cfg(target_os = "linux")]
+fn raw_env(pid: u32) -> Option<Vec<String>> {
+    let b = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    Some(b.split(|c| *c == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn raw_env(_pid: u32) -> Option<Vec<String>> {
+    None
+}
+
+/// `KERN_PROCARGS2` 的布局:argc(int)、可执行文件路径、若干 `\0` 填充、argc 个参数、环境变量(各以 `\0` 结尾,空串收尾)。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_procargs2(buf: &[u8]) -> Option<Vec<String>> {
+    let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?).max(0) as usize;
+    let mut i = 4;
+    // 可执行文件路径
+    while i < buf.len() && buf[i] != 0 {
+        i += 1;
+    }
+    while i < buf.len() && buf[i] == 0 {
+        i += 1;
+    }
+    let mut strs = buf[i..].split(|c| *c == 0);
+    for _ in 0..argc {
+        strs.next()?;
+    }
+    Some(strs.take_while(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
+}
+
 /// 进程的当前目录。macOS 用 `proc_pidinfo`,Linux 读 `/proc/<pid>/cwd`。
 fn process_cwd(pid: u32) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
@@ -429,6 +496,21 @@ mod tests {
         assert!(!held.unattended);
         assert_eq!(held.stop_root, 503, "带终端的 npm 是用户自己开的那层,不往上停");
         assert_eq!(held.ancestors, vec![502, 501, 500]);
+    }
+
+    #[test]
+    fn procargs2_layout() {
+        let mut b = 2i32.to_ne_bytes().to_vec();
+        b.extend_from_slice(b"/usr/bin/bun\0\0\0\0bun\0run dev\0GTREE_TAB=1-2\0A=b\0\0junk\0");
+        assert_eq!(parse_procargs2(&b), Some(vec!["GTREE_TAB=1-2".to_string(), "A=b".to_string()]));
+    }
+
+    #[test]
+    fn reads_own_env() {
+        // 读的是内核里启动时那份环境(set_var 改不到),拿一定有的 PATH 核对
+        let got = process_env(std::process::id(), &["PATH", "GTREE_NO_SUCH"]);
+        assert!(got[0].is_some());
+        assert_eq!(got[1], None);
     }
 
     #[test]

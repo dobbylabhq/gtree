@@ -22,14 +22,35 @@ use super::root::RootView;
 /// 一个端口(进程)现在的处境。
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum PortState {
-    /// AI 在用:祖先里有活着的 AI,或开它的 AI 会话还在
-    Ai,
+    /// AI 在用:祖先里有活着的 AI,或开它的 AI 会话还在。知道是 gtree 哪个标签里的 agent 开的就带上(能「去终端」)
+    Ai(Option<TabRef>),
     /// 在 gtree 的某个终端标签里
-    Tab { label: String, wt: PathBuf, ix: usize },
+    Tab(TabRef),
     /// 开它的终端还在,但不在 gtree 里
     OtherTerminal,
     /// 没人在用:开它的终端 / 会话都没了。`removed`:它所在的那条线已经删了
     Unused { removed: bool },
+}
+
+/// gtree 的一个终端标签
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TabRef {
+    /// 标签标记(`GTREE_TAB`)
+    pub id: String,
+    pub label: String,
+    pub wt: PathBuf,
+    pub ix: usize,
+}
+
+/// 分类时用的终端标签信息
+#[derive(Clone, Debug)]
+pub(crate) struct TabInfo {
+    pub shell_pid: Option<u32>,
+    pub at: TabRef,
+    /// 里面的 agent 还在(没退回 shell)
+    pub agent: bool,
+    /// 这个标签里跑过的会话 id(gtree 重启后标签标记换了,按会话 id 还能对回来)
+    pub sessions: Vec<String>,
 }
 
 /// 面板里的分组,按这个顺序排。
@@ -47,6 +68,8 @@ pub(crate) struct PortRow {
     pub group: PortGroup,
     /// worktree 名 / 「AI 临时工作区」;主工作树和不在项目里的为 None
     pub place: Option<String>,
+    /// 归到的那条 worktree(AI 临时目录里的归到会话所在的线)
+    pub wt: Option<PathBuf>,
     pub state: PortState,
     /// 它所在的那条线现在有 AI 在跑
     pub ai_here: bool,
@@ -77,6 +100,8 @@ pub(crate) struct PortsState {
     pub apps_open: bool,
     /// 正在停的(按进程号)
     pub busy: HashSet<u32>,
+    /// 右面板「端口」页:从哪个终端标签的小标签点进来的(它那组排最前、高亮)
+    pub from_tab: Option<String>,
     /// 下一拍立刻扫(刚打开面板、刚停完)
     pub want_scan: bool,
     /// 上次的结果签名:没变就不通知界面
@@ -88,8 +113,8 @@ pub(crate) struct PortsState {
 pub(crate) struct ClassifyCtx {
     /// (项目名, [(worktree 路径, worktree 名, 是不是主工作树)]),按侧栏顺序
     pub projects: Vec<(String, Vec<(PathBuf, String, bool)>)>,
-    /// gtree 终端标签:(shell 进程号, worktree, 第几个, 标签名)
-    pub tabs: Vec<(u32, PathBuf, usize, String)>,
+    /// gtree 开着的终端标签
+    pub tabs: Vec<TabInfo>,
     /// 还活着的 AI 会话 id
     pub live_sessions: HashSet<String>,
     /// 有 AI 在干活 / 在等你的 worktree
@@ -150,19 +175,24 @@ fn classify_one(p: PortProc, ctx: &ClassifyCtx) -> PortRow {
     };
     let wt = hit.map(|h| h.2.clone());
     let ai_here = wt.as_ref().is_some_and(|w| ctx.ai_wts.iter().any(|a| same_path(a, w)));
-    let tab = ctx.tabs.iter().find(|(pid, ..)| *pid == p.pid || p.ancestors.contains(pid));
-    let session_alive = p.scratch_session.as_ref().is_some_and(|s| ctx.live_sessions.contains(s));
-    let state = if p.agent_pid.is_some() || session_alive {
-        PortState::Ai
-    } else if let Some((_, w, ix, label)) = tab {
-        PortState::Tab { label: label.clone(), wt: w.clone(), ix: *ix }
+    // 哪个标签开的:先按环境变量里的标签标记(agent 用 `nohup … &` 起的服务父进程链断了,环境变量还在),
+    // 再按祖先链里有没有标签的 shell
+    let by_env = p.env_tab.as_ref().and_then(|id| ctx.tabs.iter().find(|t| &t.at.id == id));
+    let by_tree = ctx.tabs.iter().find(|t| t.shell_pid.is_some_and(|pid| pid == p.pid || p.ancestors.contains(&pid)));
+    let by_session = p.env_session.as_ref().and_then(|sid| ctx.tabs.iter().find(|t| t.sessions.contains(sid)));
+    let tab = by_env.or(by_session).or(by_tree);
+    let session_alive = [&p.scratch_session, &p.env_session].iter().any(|s| s.as_ref().is_some_and(|s| ctx.live_sessions.contains(s)));
+    let state = if p.agent_pid.is_some() || session_alive || tab.is_some_and(|t| t.agent) {
+        PortState::Ai(tab.map(|t| t.at.clone()))
+    } else if let Some(t) = tab {
+        PortState::Tab(t.at.clone())
     } else if !p.unattended {
         PortState::OtherTerminal
     } else {
         // 「那条线已经删了」只对项目里的线说得通;项目外的目录没了也只说「终端关了」
         PortState::Unused { removed: hit.is_some() && p.cwd.as_ref().is_some_and(|c| !c.exists()) }
     };
-    PortRow { p, group, place, state, ai_here }
+    PortRow { p, group, place, wt, state, ai_here }
 }
 
 fn sig_of(rows: &[PortRow]) -> u64 {
@@ -186,7 +216,8 @@ impl RootView {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 since += 1;
                 let Ok(due) = this.update(cx, |this, _| {
-                    let every = if this.ports.open { SCAN_OPEN_SECS } else { SCAN_SECS };
+                    let watching = this.ports.open || (this.right_tab == super::root::RightTab::Ports && this.files_panel.open);
+                    let every = if watching { SCAN_OPEN_SECS } else { SCAN_SECS };
                     std::mem::take(&mut this.ports.want_scan) || since >= every
                 }) else {
                     break;
@@ -205,6 +236,9 @@ impl RootView {
                         this.ports.sig = sig;
                         this.ports.loaded = true;
                         if changed {
+                            for r in this.ports.rows.iter().filter(|r| matches!(r.group, PortGroup::Project(..))) {
+                                tracing::info!(port = r.port(), state = ?r.state, tab = ?r.p.env_tab, "ports-scan");
+                            }
                             cx.notify();
                         }
                     })
@@ -227,25 +261,54 @@ impl RootView {
                 (ws.root_name(), ws.worktrees.iter().map(|wt| (wt.path.clone(), wt.name.clone(), wt.is_main)).collect())
             })
             .collect();
+        let sessions: std::collections::HashMap<PathBuf, Vec<gtree_core::AgentState>> = self
+            .workspaces
+            .iter()
+            .flat_map(|w| {
+                let ws = w.read(cx);
+                ws.worktrees.iter().map(|wt| (wt.path.clone(), ws.agent_sessions.clone())).collect::<Vec<_>>()
+            })
+            .collect();
         let mut tabs = Vec::new();
+        let mut live_sessions: HashSet<String> = HashSet::new();
+        let mut ai_wts: Vec<PathBuf> = Vec::new();
         for (wt, terms) in &self.ai_terminals {
+            let ss = sessions.get(wt).map(|v| v.as_slice()).unwrap_or(&[]);
+            // 里面还跑着 agent 的标签(标签名和侧栏子行同一份)
+            let agents = self.tab_agents(wt, ss, cx);
+            if !agents.is_empty() {
+                ai_wts.push(wt.clone());
+            }
             for (ix, tab) in terms.tabs.iter().enumerate() {
-                if let super::ai_terminal::AiTerminal::Running(v, _) = tab {
-                    if let Some(pid) = v.read(cx).terminal().read(cx).shell_pid() {
+                let super::ai_terminal::AiTerminal::Running(v, _) = tab else { continue };
+                let agent = agents.iter().find(|a| a.id == tab.id());
+                let label = match agent {
+                    Some(a) => a.label.clone(),
+                    None => {
                         let topic = tab.outer().map(|o| o.topic).unwrap_or_default();
-                        let label = if topic.trim().is_empty() { (t.terminal_n)(ix + 1) } else { topic.trim().to_string() };
-                        tabs.push((pid, wt.clone(), ix, label));
+                        if topic.trim().is_empty() { (t.terminal_n)(ix + 1) } else { topic.trim().to_string() }
                     }
+                };
+                let tab_sessions: Vec<String> =
+                    ss.iter().filter(|s| s.tab == tab.id() && !s.session.is_empty()).map(|s| s.session.clone()).collect();
+                if agent.is_some() {
+                    live_sessions.extend(tab_sessions.iter().cloned());
                 }
+                tabs.push(TabInfo {
+                    sessions: tab_sessions,
+                    shell_pid: v.read(cx).terminal().read(cx).shell_pid(),
+                    at: TabRef { id: tab.id().to_string(), label, wt: wt.clone(), ix },
+                    agent: agent.is_some(),
+                });
             }
         }
-        let live_sessions = self.agent_watch.values().map(|w| w.session.clone()).filter(|s| !s.is_empty()).collect();
-        let ai_wts = self
-            .agent_watch
-            .iter()
-            .filter(|(_, w)| matches!(w.phase, gtree_core::AgentPhase::Working | gtree_core::AgentPhase::Waiting))
-            .map(|(p, _)| p.clone())
-            .collect();
+        live_sessions.extend(self.agent_watch.values().map(|w| w.session.clone()).filter(|s| !s.is_empty()));
+        ai_wts.extend(
+            self.agent_watch
+                .iter()
+                .filter(|(_, w)| matches!(w.phase, gtree_core::AgentPhase::Working | gtree_core::AgentPhase::Waiting))
+                .map(|(p, _)| p.clone()),
+        );
         ClassifyCtx { projects, tabs, live_sessions, ai_wts }
     }
 
@@ -360,7 +423,7 @@ impl RootView {
             );
             if open {
                 for r in rows {
-                    body.push(self.render_port_row(r, cx));
+                    body.push(self.render_port_row(r, false, cx));
                 }
             }
         }
@@ -441,7 +504,145 @@ impl RootView {
         )
     }
 
-    fn render_port_row(&self, r: &PortRow, cx: &mut Context<Self>) -> AnyElement {
+    /// 某个终端标签开的端口(终端块右上角的小标签用)。
+    pub(crate) fn ports_of_tab(&self, tab_id: &str) -> Vec<&PortRow> {
+        self.ports
+            .rows
+            .iter()
+            .filter(|r| matches!(&r.state, PortState::Tab(t) | PortState::Ai(Some(t)) if t.id == tab_id))
+            .collect()
+    }
+
+    /// 终端块右上角的端口小标签:这个标签里开了端口才出现。点开右面板的「端口」页。
+    pub(crate) fn render_tab_ports_chip(&self, tab_id: &str, narrow: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let rows = self.ports_of_tab(tab_id);
+        if rows.is_empty() {
+            return None;
+        }
+        let n = rows.len();
+        let mut ports: Vec<String> = rows.iter().take(if narrow { 1 } else { 2 }).map(|r| format!(":{}", r.port())).collect();
+        if n > ports.len() {
+            ports.push(format!("+{}", n - ports.len()));
+        }
+        let theme = cx.theme();
+        let (fg, muted, border, secondary) = (theme.foreground, theme.muted_foreground, theme.border, theme.secondary);
+        let on = self.right_tab == super::root::RightTab::Ports && self.files_panel.open && self.ports.from_tab.as_deref() == Some(tab_id);
+        let tid = tab_id.to_string();
+        Some(
+            h_flex()
+                .id(SharedString::from(format!("tab-ports-{tab_id}")))
+                // 在顶栏里:别让点它冒泡成拖窗口 / 双击放大
+                .occlude()
+                .flex_none()
+                .h(px(24.))
+                .px_2()
+                .gap_1()
+                .items_center()
+                .rounded_md()
+                .border_1()
+                .border_color(border)
+                .text_xs()
+                .text_color(fg)
+                .cursor_pointer()
+                .when(on, |d| d.bg(secondary))
+                .hover(move |s| s.bg(secondary))
+                .child(licon("plug").size_3().flex_none().text_color(muted))
+                .child(div().flex_none().child(ports.join(" ")))
+                .tooltip(move |window, cx| Tooltip::new((crate::i18n::t().ports.chip_tip)(n)).build(window, cx))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ports.from_tab = Some(tid.clone());
+                    this.ports.want_scan = true;
+                    this.show_right_tab(super::root::RightTab::Ports, cx);
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// 右面板要不要出「端口」标签:这条线有开着的端口,或者正停在这一页。
+    pub(crate) fn ports_tab_applies(&self, cx: &App) -> bool {
+        self.right_tab == super::root::RightTab::Ports || self.active_wt_path(cx).is_some_and(|w| self.ports.rows.iter().any(|r| r.wt.as_ref() == Some(&w)))
+    }
+
+    /// 这条线开着几个端口(右面板标签上的数字)。
+    pub(crate) fn ports_of_active_wt(&self, cx: &App) -> usize {
+        let wt = self.active_wt_path(cx);
+        self.ports.rows.iter().filter(|r| wt.is_some() && r.wt == wt).count()
+    }
+
+    fn active_wt_path(&self, cx: &App) -> Option<PathBuf> {
+        self.workspace.read(cx).active_worktree_info().map(|w| w.path.clone())
+    }
+
+    /// 右面板「端口」页:这条线开着的端口,按开它的终端标签分组(组名就是那个标签在做的事),
+    /// 点小标签进来的那组排最前;最后是不是这里的终端开的。
+    pub(crate) fn render_ports_right_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = &crate::i18n::t().ports;
+        let theme = cx.theme();
+        let (fg, muted, accent) = (theme.foreground, theme.muted_foreground, theme.accent);
+        let wt = self.active_wt_path(cx);
+        let rows: Vec<&PortRow> = self.ports.rows.iter().filter(|r| wt.is_some() && r.wt == wt).collect();
+        let mut body: Vec<AnyElement> = Vec::new();
+        if !self.ports.loaded {
+            body.push(div().px_3().py_4().text_sm().text_color(muted).child(t.scanning).into_any_element());
+        } else if rows.is_empty() {
+            body.push(div().px_3().py_4().text_sm().text_color(muted).child(t.panel_empty).into_any_element());
+        }
+        // (标签, 这组的行):按终端标签的顺序,点进来的那个排最前
+        let tab_of = |r: &PortRow| match &r.state {
+            PortState::Tab(tab) | PortState::Ai(Some(tab)) => Some(tab.clone()),
+            _ => None,
+        };
+        let mut groups: Vec<(Option<TabRef>, Vec<&PortRow>)> = Vec::new();
+        for r in &rows {
+            let key = tab_of(r);
+            match groups.iter_mut().find(|(k, _)| k.as_ref().map(|k| &k.id) == key.as_ref().map(|k| &k.id)) {
+                Some((_, v)) => v.push(r),
+                None => groups.push((key, vec![r])),
+            }
+        }
+        let from = self.ports.from_tab.clone();
+        groups.sort_by_key(|(k, _)| match k {
+            Some(k) if Some(&k.id) == from.as_ref() => (0, 0),
+            Some(k) => (1, k.ix),
+            None => (2, 0),
+        });
+        for (key, rs) in groups {
+            let head = match &key {
+                Some(tab) => {
+                    let (w, ix) = (tab.wt.clone(), tab.ix);
+                    let ai = rs.iter().any(|r| matches!(r.state, PortState::Ai(_)));
+                    h_flex()
+                        .id(SharedString::from(format!("ports-rp-group-{}", tab.id)))
+                        .flex_none()
+                        .mx_1()
+                        .mt_2()
+                        .px_2()
+                        .h(px(26.))
+                        .gap_1p5()
+                        .items_center()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .text_xs()
+                        .text_color(fg)
+                        .hover(move |s| s.bg(accent))
+                        .child(licon("square-terminal").size_3p5().flex_none().text_color(if ai { super::tokens::ai() } else { muted }))
+                        .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(super::common::one_line(&tab.label)))
+                        .child(div().flex_none().text_color(muted).child(t.show_terminal))
+                        .on_click(cx.listener(move |this, _, window, cx| this.goto_port_tab(w.clone(), ix, window, cx)))
+                        .into_any_element()
+                }
+                None => div().flex_none().px_3().pt_3().pb_1().text_xs().text_color(muted).child(t.panel_other).into_any_element(),
+            };
+            body.push(head);
+            for r in rs {
+                body.push(self.render_port_row(r, true, cx));
+            }
+        }
+        div().id("ports-right-panel").size_full().overflow_y_scroll().pb_2().children(body).into_any_element()
+    }
+
+    /// `in_panel`:画在右面板「端口」页里(已经按终端分组):不写在哪条线、哪个标签,按钮一律是「停止」。
+    fn render_port_row(&self, r: &PortRow, in_panel: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = &crate::i18n::t().ports;
         let theme = cx.theme();
         let (fg, muted, accent) = (theme.foreground, theme.muted_foreground, theme.accent);
@@ -449,8 +650,10 @@ impl RootView {
         let extra = r.p.listens.len().saturating_sub(1);
         let unused = matches!(r.state, PortState::Unused { .. });
         let (status, status_color) = match &r.state {
-            PortState::Ai => (t.ai_using.to_string(), super::tokens::ai()),
-            PortState::Tab { label, .. } => ((t.in_tab)(label), muted),
+            PortState::Ai(None) => (t.ai_using.to_string(), super::tokens::ai()),
+            PortState::Ai(Some(_)) if in_panel => (t.ai_using.to_string(), super::tokens::ai()),
+            PortState::Ai(Some(tab)) => (format!("{} · {}", t.ai_using, (t.in_tab)(&tab.label)), super::tokens::ai()),
+            PortState::Tab(tab) => ((t.in_tab)(&tab.label), muted),
             PortState::OtherTerminal => (t.other_terminal.to_string(), muted),
             PortState::Unused { removed: true } => (t.worktree_removed.to_string(), muted),
             PortState::Unused { removed: false } => (t.terminal_closed.to_string(), muted),
@@ -481,7 +684,7 @@ impl RootView {
             )
             .when(extra > 0, |d| d.child(div().flex_none().text_xs().text_color(muted).child(format!("+{extra}"))))
             .child(div().flex_none().text_sm().text_color(muted).child(r.p.name.clone()))
-            .children(r.place.clone().map(|p| div().min_w_0().truncate().text_sm().text_color(muted).child(format!("· {p}"))))
+            .children(r.place.clone().filter(|_| !in_panel).map(|p| div().min_w_0().truncate().text_sm().text_color(muted).child(format!("· {p}"))))
             .when(r.public(), |d| {
                 d.child(
                     div().flex_none().px_1().rounded_sm().border_1().border_color(muted.opacity(0.4)).text_xs().text_color(muted).child(t.lan),
@@ -506,8 +709,8 @@ impl RootView {
                     ))
                     .into_any_element(),
             )
-        } else if let PortState::Tab { wt, ix, .. } = &r.state {
-            let (wt, ix) = (wt.clone(), *ix);
+        } else if let (false, PortState::Tab(tab) | PortState::Ai(Some(tab))) = (in_panel, &r.state) {
+            let (wt, ix) = (tab.wt.clone(), tab.ix);
             Some(
                 text_button(SharedString::from(format!("port-goto-{}", r.p.pid)), t.show_terminal.to_string(), muted, accent, fg)
                     .on_click(cx.listener(move |this, _, window, cx| this.goto_port_tab(wt.clone(), ix, window, cx)))
@@ -523,7 +726,7 @@ impl RootView {
         };
         let row_for_menu = r.clone();
         h_flex()
-            .id(SharedString::from(format!("port-row-{}", r.p.pid)))
+            .id(SharedString::from(format!("port-row-{}-{}", r.p.pid, in_panel as u8)))
             .flex_none()
             .mx_1()
             .px_2()
@@ -535,7 +738,7 @@ impl RootView {
             .when(unused, |d| d.opacity(0.85))
             .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
             // 「在你的终端里」的主按钮是「去终端」,停止放在右键里(也要确认)
-            .when(matches!(r.state, PortState::Tab { .. }), |d| {
+            .when(!in_panel && matches!(r.state, PortState::Tab(_) | PortState::Ai(Some(_))), |d| {
                 d.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, _, window, cx| this.request_stop(row_for_menu.clone(), window, cx)),
@@ -550,7 +753,7 @@ impl RootView {
                         div()
                             .truncate()
                             .text_xs()
-                            .text_color(if matches!(r.state, PortState::Ai) { status_color } else { muted })
+                            .text_color(if matches!(r.state, PortState::Ai(_)) { status_color } else { muted })
                             .child(why.join(" · ")),
                     ),
             )
@@ -579,7 +782,7 @@ impl RootView {
         let t = &crate::i18n::t().ports;
         let port = row.port();
         let (level, title, detail) = match row.state {
-            PortState::Ai => (PromptLevel::Warning, (t.confirm_ai_title)(port), t.confirm_ai_detail),
+            PortState::Ai(_) => (PromptLevel::Warning, (t.confirm_ai_title)(port), t.confirm_ai_detail),
             PortState::OtherTerminal => (PromptLevel::Warning, (t.confirm_other_title)(port), t.confirm_other_detail),
             _ => (PromptLevel::Info, (t.confirm_plain_title)(port), t.confirm_plain_detail),
         };
@@ -680,7 +883,7 @@ fn text_button(id: impl Into<ElementId>, label: String, muted: Hsla, accent: Hsl
 
 #[cfg(test)]
 mod tests {
-    use super::{classify, ClassifyCtx, PortGroup, PortState};
+    use super::{classify, ClassifyCtx, PortGroup, PortState, TabInfo, TabRef};
     use gtree_core::ports::{Listen, PortProc};
     use std::path::PathBuf;
 
@@ -696,6 +899,8 @@ mod tests {
             agent_pid: None,
             unattended: true,
             scratch_session: None,
+            env_tab: None,
+            env_session: None,
             app_bundle: false,
             stop_root: pid,
         }
@@ -707,7 +912,10 @@ mod tests {
                 "web".into(),
                 vec![(PathBuf::from("/r/web"), "web".into(), true), (PathBuf::from("/r/web-feat"), "web-feat".into(), false)],
             )],
-            tabs: vec![(900, PathBuf::from("/r/web"), 1, "build".into())],
+            tabs: vec![
+                TabInfo { shell_pid: Some(900), at: TabRef { id: "77-1".into(), label: "build".into(), wt: PathBuf::from("/r/web"), ix: 1 }, agent: false, sessions: vec![] },
+                TabInfo { shell_pid: Some(910), at: TabRef { id: "77-2".into(), label: "域名".into(), wt: PathBuf::from("/r/web-feat"), ix: 0 }, agent: true, sessions: vec!["s-old".into()] },
+            ],
             live_sessions: ["3ecec8a7-8cc2-490a-8679-abfe6ddf7549".to_string()].into_iter().collect(),
             ai_wts: vec![],
         }
@@ -723,14 +931,26 @@ mod tests {
         let mut app = proc(4, "/Users/a/Library/Containers/x");
         app.app_bundle = true;
         let outside = proc(5, "/Users/a/tmp/demo");
-        let rows = classify(vec![proc(1, "/r/web-feat/site"), in_tab, ai, app, outside], &ctx());
+        // agent 用 `nohup … &` 起的:父进程是 launchd,只剩环境变量认得出是哪个标签开的
+        let mut nohup = proc(6, "/r/web/api");
+        nohup.env_tab = Some("77-2".into());
+        let mut closed = proc(7, "/r/web/api");
+        closed.env_tab = Some("77-9".into());
+        // gtree 重启过:标签标记对不上了,按会话 id 对回
+        let mut restarted = proc(8, "/r/web/api");
+        restarted.env_tab = Some("11-3".into());
+        restarted.env_session = Some("s-old".into());
+        let rows = classify(vec![proc(1, "/r/web-feat/site"), in_tab, ai, app, outside, nohup, closed, restarted], &ctx());
         let by = |pid: u32| rows.iter().find(|r| r.p.pid == pid).unwrap();
         assert_eq!(by(1).state, PortState::Unused { removed: true }, "目录不存在 = 那条线已经删了");
         assert_eq!(by(1).place.as_deref(), Some("web-feat"));
         assert!(by(1).one_click());
-        assert!(matches!(&by(2).state, PortState::Tab { label, ix: 1, .. } if label == "build"));
+        assert!(matches!(&by(2).state, PortState::Tab(t) if t.label == "build" && t.ix == 1));
+        assert!(matches!(&by(6).state, PortState::Ai(Some(t)) if t.label == "域名"), "环境变量对上还在跑 agent 的标签");
+        assert!(matches!(&by(8).state, PortState::Ai(Some(t)) if t.id == "77-2"), "重启后按会话 id 对回标签");
+        assert!(matches!(by(7).state, PortState::Unused { .. }), "开它的标签已经关了");
         assert_eq!(by(2).place, None, "主工作树不写位置");
-        assert_eq!(by(3).state, PortState::Ai, "开它的 AI 会话还在");
+        assert_eq!(by(3).state, PortState::Ai(None), "开它的 AI 会话还在");
         assert!(matches!(by(3).group, PortGroup::Project(0, _)), "临时目录按会话归回项目");
         assert_eq!(by(4).group, PortGroup::Apps);
         assert!(!by(4).stoppable());

@@ -762,9 +762,11 @@ impl RootView {
         let on_search = self.right_tab == super::root::RightTab::Search;
         let sim_tab = self.sim_tab_applies(cx);
         let on_sim = sim_tab && self.right_tab == super::root::RightTab::Sim;
+        let ports_tab = self.ports_tab_applies(cx);
+        let on_ports = self.right_tab == super::root::RightTab::Ports;
         // 停在「模拟器」但这条 worktree 没有(换了 worktree):按「文件」显示
         let on_files = on_files || (self.right_tab == super::root::RightTab::Sim && !sim_tab);
-        let on_changes = !on_files && !on_search && !on_sim;
+        let on_changes = !on_files && !on_search && !on_sim && !on_ports;
         let changed = self.workspace.read(cx).status_entries.len();
         let (fg, accent, primary) = (cx.theme().foreground, cx.theme().accent, cx.theme().primary);
         // 下划线标签:选中的文字加深 + 贴着分隔线一条主色下划线;没选中的灰字、没有底色。
@@ -819,7 +821,17 @@ impl RootView {
                         let sc = &self.right_tabs_scroll;
                         // 选中的标签换了(⌘⇧F 切到「搜索」、agent 打开模拟器)就滚进视野。连滚几帧:换标签时右边按钮的个数跟着变,
                         // 可视宽度下一帧才定下来,只滚一次会差一截
-                        let ix: u8 = if on_files { 0 } else if on_search { 2 } else if on_sim { 3 } else { 1 };
+                        let ix: u8 = if on_files {
+                            0
+                        } else if on_search {
+                            2
+                        } else if on_sim {
+                            3
+                        } else if on_ports {
+                            3 + sim_tab as u8
+                        } else {
+                            1
+                        };
                         let (last, left) = self.right_tabs_reveal.get();
                         let left = if last != ix { 3 } else { left };
                         if left > 0 {
@@ -864,6 +876,11 @@ impl RootView {
                                     .when(sim_tab, |d| {
                                         let s = &crate::i18n::t().sim;
                                         d.child(tab("right-tab-sim", s.tab, 0, on_sim, s.tip, super::root::RightTab::Sim, cx))
+                                    })
+                                    .when(ports_tab, |d| {
+                                        let p = &crate::i18n::t().ports;
+                                        let n = self.ports_of_active_wt(cx);
+                                        d.child(tab("right-tab-ports", p.panel_tab, n, on_ports, p.panel_tip, super::root::RightTab::Ports, cx))
                                     }),
                             )
                             .when(off > 1., |d| d.child(fade(true)))
@@ -912,6 +929,14 @@ impl RootView {
                 v_flex().flex_1().min_h_0().overflow_hidden().child(self.render_search_panel(cx)).into_any_element()
             } else if on_sim {
                 v_flex().flex_1().min_h_0().overflow_hidden().child(self.render_sim_panel(cx)).into_any_element()
+            } else if on_ports {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .overflow_hidden()
+                    .child(div().absolute().inset_0().child(self.render_ports_right_panel(cx)))
+                    .into_any_element()
             } else {
                 // 「改动」:上半未提交(暂存 / 提交),下半 AI 每一轮(点一轮在主区域看详情、恢复)
                 v_flex()

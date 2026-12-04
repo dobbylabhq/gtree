@@ -872,6 +872,8 @@ impl RootView {
                 || (cfg!(debug_assertions) && std::env::var("GTREE_DEBUG_RIGHT_TAB").is_ok_and(|v| v == "changes"))
             {
                 RightTab::Changes
+            } else if crate::prefs::get_str(RIGHT_TAB_KEY).as_deref() == Some("ports") {
+                RightTab::Ports
             } else if crate::prefs::get_str(RIGHT_TAB_KEY).as_deref() == Some("sim") {
                 // 这条 worktree 没有模拟器时右面板按「文件」显示(见 render_file_panel)
                 RightTab::Sim
@@ -2954,6 +2956,8 @@ pub enum RightTab {
     Search,
     /// 这条 worktree 的 iOS 模拟器(本机装了 Xcode、有设备或是 iOS 项目时才有这个标签)
     Sim,
+    /// 这条线开着的端口,按开它的终端标签分组(有端口时才有这个标签,见 `views/ports.rs`)
+    Ports,
 }
 
 /// 偏好里的键:布局改版的说明弹过了没有。
@@ -3055,6 +3059,7 @@ impl RootView {
                 RightTab::Changes => "changes",
                 RightTab::Search => "search",
                 RightTab::Sim => "sim",
+                RightTab::Ports => "ports",
             },
         );
         if !self.files_panel.open {

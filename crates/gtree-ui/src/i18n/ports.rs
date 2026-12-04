@@ -45,6 +45,15 @@ pub struct Ports {
     pub changed: fn(u16) -> String,
     pub empty: &'static str,
     pub scanning: &'static str,
+    // 终端块上的端口小标签 + 右面板「端口」页
+    /// 终端块右上角小标签的悬停说明:(个数)
+    pub chip_tip: fn(usize) -> String,
+    /// 右面板标签名
+    pub panel_tab: &'static str,
+    pub panel_tip: &'static str,
+    /// 这条线上不是从某个终端标签里开的端口(分组标题)
+    pub panel_other: &'static str,
+    pub panel_empty: &'static str,
 }
 
 fn ago_zh(s: u64) -> String {
@@ -104,6 +113,11 @@ pub const EN: Ports = Ports {
     changed: |p| format!(":{p} has already changed. The list is refreshed."),
     empty: "No open ports in your projects",
     scanning: "Checking…",
+    chip_tip: |n| format!("{n} port{} opened in this terminal. Click to see them on the right", if n == 1 { "" } else { "s" }),
+    panel_tab: "Ports",
+    panel_tip: "Ports opened on this worktree, grouped by terminal",
+    panel_other: "Not from a terminal here",
+    panel_empty: "No open ports on this worktree",
 };
 
 pub const JA: Ports = Ports {
@@ -140,6 +154,11 @@ pub const JA: Ports = Ports {
     changed: |p| format!(":{p} の状態が変わっていたため、一覧を更新しました"),
     empty: "プロジェクトで使用中のポートはありません",
     scanning: "確認中…",
+    chip_tip: |n| format!("このターミナルで開いたポート {n} 件。クリックで右側に表示"),
+    panel_tab: "ポート",
+    panel_tip: "このワークツリーで開いているポート（ターミナルごと）",
+    panel_other: "ここのターミナル以外で起動",
+    panel_empty: "このワークツリーで開いているポートはありません",
 };
 
 pub const ZH: Ports = Ports {
@@ -176,4 +195,9 @@ pub const ZH: Ports = Ports {
     changed: |p| format!(":{p} 的情况已经变了，列表已刷新"),
     empty: "项目里没有开着的端口",
     scanning: "正在查看…",
+    chip_tip: |n| format!("这个终端里开了 {n} 个端口，点开在右边看"),
+    panel_tab: "端口",
+    panel_tip: "这条线开着的端口，按终端分组",
+    panel_other: "不是这里的终端开的",
+    panel_empty: "这条线没有开着的端口",
 };

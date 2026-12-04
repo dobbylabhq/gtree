@@ -1131,6 +1131,7 @@ impl RootView {
                 w.tabs.iter().any(|t| t.id() == tid && matches!(t, super::ai_terminal::AiTerminal::Running(..)))
             });
             if running {
+                actions = actions.children(self.render_tab_ports_chip(tid, narrow, cx));
                 let (c, tid) = (cwd.clone(), tid.clone());
                 actions = actions.child(
                     icon_btn(format!("pane-restart-{id}"), "rotate-ccw", crate::i18n::t().ai.restart, cx)
