@@ -1,20 +1,32 @@
 // 「等你」:每个在等你的 agent 一张卡。点按钮才算回答;滑走只是「先放一放」。
 // 防误操作(docs/mobile.md 第 16、17 条):有风险的卡标琥珀、按住才允许;新卡 0.5 秒内按钮不响应;
 // 回答后先显示约 2 秒「已允许 · 撤回」才真正发出。
-import { createAnimatedValue, createMotion, effect, fontScale, Scroll, signal, Text, View, windowSize } from "nsh";
+import { cleanup, createAnimatedValue, createMotion, effect, fontScale, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { Agent, DelegateInfo } from "../data";
 import { nav } from "../nav";
-import { answerWithUndo, handledCount, hasSwiped, later, pendingAnswer, undoPending, waitingQueue, agentById } from "../store";
+import { allAgents, answerWithUndo, deliveryState, handledCount, hasSwiped, later, pendingAnswer, undoPending, waitingQueue, agentById } from "../store";
 import { askMinutes, isDelegateId } from "../remote/map";
-import { agentsLoaded, computerName, connState, isRemote, nowSec } from "../source";
+import { agentsLoaded, cachedAt, computerName, connState, hasView, isRemote, nowSec } from "../source";
 import { setTab } from "../tabs";
-import { AnswerButtons, createArming, isHighRisk, LastSaid, UndoBar, verbFor } from "../ui/answer";
+import { AnswerButtons, createArming, DeliveryBar, isHighRisk, LastSaid, UndoBar, verbFor } from "../ui/answer";
 import { Btn, Icon, LineCounts, PageHeader, PathText, StatusDot } from "../ui/kit";
 import { Thumb } from "../ui/image-viewer";
 import { imagesOf, openAgentImages, sendPhotos } from "./pictures";
 import { t } from "../i18n";
 import { canStartTask } from "./NewTask";
+import { openAgent, pageFor } from "./open";
+import { runningInApp } from "../remote/boot";
+import { preloadTerminal } from "./lazy";
+
+/** 用着缓存(mobile.md 1c)时页头那句:「3 小时前的样子 · 正在接上 MacBook…」;20 秒还没接上换成「没接上 MacBook · 显示的是…」。 */
+function staleLine(slow: boolean) {
+  const ago = t().home.ago(Math.max(0, nowSec() - Math.floor(cachedAt() / 1000)));
+  return slow ? t().home.staleOffline(ago, computerName()) : t().home.staleConnecting(ago, computerName());
+}
+
+/** 「都处理完了」下面最多列几个在干活的(多的写「还有 N 个」、点了去「全部」)。 */
+const WORKING_MAX = 3;
 
 export function WaitingTab(props: { onNewTask: () => void }) {
   // 前两张都渲染好(第二张垫在下面):第一张飞走时,下面那张已经画好,不会露出一下空白
@@ -27,13 +39,26 @@ export function WaitingTab(props: { onNewTask: () => void }) {
     // 要短:小屏上页头右边还有按钮,原来「5 个 agent 停下来等你 · 1 个委派等你批准 · 已连到 …」被截成「已…」
     return t().home.waitingSummary(n, d);
   };
+  // 用着缓存超过 20 秒还没接上:页头改说「没接上」
+  const slow = signal(false);
+  effect(() => {
+    if (!cachedAt()) return slow.set(false);
+    const timer = setTimeout(() => slow.set(true), 20_000);
+    cleanup(() => clearTimeout(timer));
+  });
+  /** 还什么都没有可画(第一次连、没有缓存) */
+  const blank = () => isRemote() && !hasView();
+  /** 卡片区还要留着:有卡、撤回期、或者刚发出去在等「已送到」 */
+  const cards = () => count() > 0 || !!pendingAnswer() || !!deliveryState();
   return (
     <View class="flex-1 bg-background">
       <PageHeader
         large
         title={t().home.tabWaiting}
         subtitle={
-          isRemote() && !agentsLoaded()
+          isRemote() && cachedAt()
+            ? staleLine(slow())
+            : isRemote() && !agentsLoaded()
             ? t().home.connectingTo(computerName())
             : isRemote() && connState() !== "online"
               ? // 断线时别还写「已连到」:这时看到的是断线前的样子
@@ -51,12 +76,22 @@ export function WaitingTab(props: { onNewTask: () => void }) {
           </If>
         }
       />
-      <If when={isRemote() && !agentsLoaded()}>
+      <If when={blank()}>
         <View testID="loading" class="flex-1 items-center justify-center">
           <Text class="text-sm text-muted-foreground">{t().home.loading}</Text>
         </View>
       </If>
-      <If when={!(isRemote() && !agentsLoaded()) && (count() > 0 || pendingAnswer())} else={<If when={!(isRemote() && !agentsLoaded())}><AllClear onNewTask={props.onNewTask} /></If>}>
+      <If
+        when={!blank() && cards()}
+        else={
+          <If when={!blank()}>
+            {/* 用着缓存、里面没有在等的:先不说「都处理完了」(那是一句承诺,电脑上可能刚有新的),只列在干活的 */}
+            <If when={isRemote() && cachedAt()} else={<AllClear onNewTask={props.onNewTask} />}>
+              <StaleIdle />
+            </If>
+          </If>
+        }
+      >
         <View class="flex-1 px-4 pt-4">
           <View class="relative flex-1">
             <If when={count() === 0}>
@@ -79,8 +114,19 @@ export function WaitingTab(props: { onNewTask: () => void }) {
             <If
               when={pendingAnswer()}
               else={
-                <If when={!hasSwiped() && count() > 1}>
-                  <Text maxFontSizeMultiplier={1.3} class="text-center text-xs text-muted-foreground">{t().home.swipeHint}</Text>
+                <If
+                  when={deliveryState()}
+                  else={
+                    <If when={!hasSwiped() && count() > 1}>
+                      <Text maxFontSizeMultiplier={1.3} class="text-center text-xs text-muted-foreground">{t().home.swipeHint}</Text>
+                    </If>
+                  }
+                >
+                  {/* 撤回期过了:同一个位置换成「正在送… / 已送到 · 名字」 */}
+                  {/* 函数子节点放在 else 里编译器不展开(实测:整段不出来),直接读 deliveryState() */}
+                  <Each of={deliveryState() ? [deliveryState()!] : []} key={(x) => x.n}>
+                    {(x) => <DeliveryBar d={x()} />}
+                  </Each>
                 </If>
               }
             >
@@ -105,6 +151,8 @@ function UndoSlot(props: { who: string; verb: string }) {
 function AskCard(props: { agent: Agent; front: boolean; total: number }) {
   const a = props.agent; // 卡片按 id 建,换一张就是新组件
   const ask = a.ask!;
+  // 只能去终端里答的(没有按钮):终端页的代码先在后台取着(网页版按需下载)
+  if (ask.options.length === 0 && ask.kind !== "delegate") void preloadTerminal().catch(() => {});
   const x = createAnimatedValue(0);
   const m = createMotion({ enter: "fadeInUp", duration: 320 });
   const leaving = signal(false);
@@ -202,8 +250,10 @@ function AskCard(props: { agent: Agent; front: boolean; total: number }) {
               )}
             </If>
           </View>
-          {/* 等得不久就是灰字;超过 10 分钟才变红 */}
-          <Text class={`text-xs ${big() ? "pl-[18px]" : ""} ${waited() > 10 ? "font-medium text-danger" : "text-muted-foreground"}`}>{waited() < 1 && isRemote() ? t().home.justStopped : t().home.waitedMin(waited())}</Text>
+          {/* 等得不久就是灰字;超过 10 分钟才变红。用着缓存时不写(按现在的时间算会写成「等了 180 分钟」还标红) */}
+          <If when={!(isRemote() && cachedAt())}>
+            <Text class={`text-xs ${big() ? "pl-[18px]" : ""} ${waited() > 10 ? "font-medium text-danger" : "text-muted-foreground"}`}>{waited() < 1 && isRemote() ? t().home.justStopped : t().home.waitedMin(waited())}</Text>
+          </If>
         </View>
 
         <View class="gap-2.5">
@@ -288,13 +338,14 @@ function AskCard(props: { agent: Agent; front: boolean; total: number }) {
 
         <View class="-my-2 flex-row flex-wrap gap-x-4">
           <If when={(!isRemote() || a.tab) && !ask.delegate}>
+            {/* Claude Code 先进对话页(对话页右上角有终端);别的 agent 进终端 */}
             <Button
               testID="card-open-terminal"
-              onPress={() => nav.push({ name: "terminal", id: a.id })}
+              onPress={() => openAgent(a)}
               class="min-h-11 flex-row items-center gap-2 rounded-full px-1 active:opacity-60"
             >
-              <Icon name="terminal" size={16} color="muted-foreground" />
-              <Text class="text-sm text-muted-foreground">{t().home.openTerminal}</Text>
+              <Icon name={pageFor(a) === "chat" ? "message-square-text" : "terminal"} size={16} color="muted-foreground" />
+              <Text class="text-sm text-muted-foreground">{pageFor(a) === "chat" ? t().home.openChat : t().home.openTerminal}</Text>
               <Icon name="chevron-right" size={14} color="muted-foreground" />
             </Button>
           </If>
@@ -353,22 +404,101 @@ function ConsequenceLine(props: { text: string }) {
 
 function AllClear(props: { onNewTask: () => void }) {
   const m = createMotion({ enter: "zoomIn", duration: 380 });
+  const working = () => allAgents().filter((a) => a.status === "working");
+  const body = () => (runningInApp() ? t().home.allClearBodyApp : t().home.allClearBody) + (handledCount() ? t().home.handledToday(handledCount()) : "");
+  const buttons = () => (
+    <View class="flex-row gap-2">
+      <Btn label={t().home.seeAll} onPress={() => setTab(1)} />
+      {/* 都处理完了:最可能的下一步就是派活,只有这一处用实心主色 */}
+      <If when={canStartTask()}>
+        <Btn testID="new-task-empty" tone="primary" icon="plus" label={t().task.btn} onPress={props.onNewTask} />
+      </If>
+    </View>
+  );
   return (
-    <View class="flex-1 items-center justify-center gap-3 px-10" style={m.style}>
-      <View class="mb-2 size-20 items-center justify-center rounded-full bg-muted">
-        <Icon name="check" size={36} stroke={2.4} color="muted-foreground" />
-      </View>
-      <Text class="text-xl font-bold text-foreground">{t().home.allClear}</Text>
-      <Text class="text-center text-sm leading-5 text-muted-foreground">
-        {t().home.allClearBody}{handledCount() ? t().home.handledToday(handledCount()) : ""}
-      </Text>
-      <View class="mt-4 flex-row gap-2">
-        <Btn label={t().home.seeAll} onPress={() => setTab(1)} />
-        {/* 都处理完了:最可能的下一步就是派活,只有这一处用实心主色 */}
-        <If when={canStartTask()}>
-          <Btn testID="new-task-empty" tone="primary" icon="plus" label={t().task.btn} onPress={props.onNewTask} />
+    <If
+      when={working().length > 0}
+      else={
+        // 没有在干活的:还是居中的样子
+        <View testID="all-clear" class="flex-1 items-center justify-center gap-3 px-10" style={m.style}>
+          <View class="mb-2 size-20 items-center justify-center rounded-full bg-muted">
+            <Icon name="check" size={36} stroke={2.4} color="muted-foreground" />
+          </View>
+          <Text class="text-xl font-bold text-foreground">{t().home.allClear}</Text>
+          <Text class="text-center text-sm leading-5 text-muted-foreground">{body()}</Text>
+          <View class="mt-4">{buttons()}</View>
+        </View>
+      }
+    >
+      {/* 有在干活的:上面一段紧凑的「都处理完了」+ 按钮(放列表上面,位置不随列表长短飘),下面列出在干活的 */}
+      <Scroll testID="all-clear" class="flex-1" contentClass="gap-6 px-4 pb-8 pt-6">
+        <View class="items-center gap-2 px-6" style={m.style}>
+          <View class="mb-1 size-12 items-center justify-center rounded-full bg-muted">
+            <Icon name="check" size={24} stroke={2.4} color="muted-foreground" />
+          </View>
+          <Text class="text-lg font-bold text-foreground">{t().home.allClear}</Text>
+          <Text class="text-center text-sm leading-5 text-muted-foreground">{body()}</Text>
+          <View class="mt-2">{buttons()}</View>
+        </View>
+        <WorkingList />
+      </Scroll>
+    </If>
+  );
+}
+
+/** 用着缓存、里面没有在等的:只列在干活的(没有就照旧写「正在接上电脑…」)。 */
+function StaleIdle() {
+  return (
+    <If
+      when={allAgents().some((a) => a.status === "working")}
+      else={
+        <View testID="loading" class="flex-1 items-center justify-center">
+          <Text class="text-sm text-muted-foreground">{t().home.loading}</Text>
+        </View>
+      }
+    >
+      <Scroll testID="stale-idle" class="flex-1" contentClass="px-4 pb-8 pt-4">
+        <WorkingList />
+      </Scroll>
+    </If>
+  );
+}
+
+/** 「在干活 · N」:最多 WORKING_MAX 行(深青的点 + 名字 + 在干什么,点进对话页),多的写「还有 N 个在干活 ›」、点了去「全部」。 */
+function WorkingList() {
+  const working = () => allAgents().filter((a) => a.status === "working");
+  const shown = () => working().slice(0, WORKING_MAX);
+  const more = () => working().length - shown().length;
+  return (
+    <View class="gap-2">
+      <Text class="px-1 text-xs font-semibold text-muted-foreground">{t().home.workingTitle(working().length)}</Text>
+      <View class="overflow-hidden rounded-(--radius) border border-border bg-card">
+        <Each of={shown()} key={(a) => a.id}>
+          {(a, i) => (
+            <Button
+              testID={`working-row-${a().id}`}
+              onPress={() => openAgent(a())}
+              class={`flex-row items-center gap-3 px-4 py-3 active:bg-muted ${i() > 0 ? "border-t border-border" : ""}`}
+            >
+              <StatusDot status="working" size="md" />
+              <View class="flex-1 gap-0.5">
+                <Text class="truncate text-base font-semibold text-foreground">{a().worktree}</Text>
+                <Text class="truncate text-sm text-ai">{oneLine(a().doing) || t().home.statusWorking}</Text>
+              </View>
+              <Icon name="chevron-right" size={18} color="muted-foreground" />
+            </Button>
+          )}
+        </Each>
+        <If when={more() > 0}>
+          <Button testID="more-working" onPress={() => setTab(1)} class="flex-row items-center justify-between border-t border-border px-4 py-3 active:bg-muted">
+            <Text class="text-sm text-muted-foreground">{t().home.moreWorking(more())}</Text>
+            <Icon name="chevron-right" size={16} color="muted-foreground" />
+          </Button>
         </If>
       </View>
     </View>
   );
 }
+
+/** 「在干什么」常带换行(粘贴进去的一段话):压成一行再截。 */
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();

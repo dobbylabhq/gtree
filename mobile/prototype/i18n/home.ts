@@ -33,6 +33,8 @@ export interface Text {
   filesChanged: (n: number) => string;
   allChanges: string;
   openTerminal: string;
+  /** 卡片上「看对话」(Claude Code 先进对话页) */
+  openChat: string;
   sendPhoto: string;
   delegateTask: string;
   delegateSend: string;
@@ -43,6 +45,24 @@ export interface Text {
   allClearBody: string;
   handledToday: (n: number) => string;
   seeAll: string;
+  /** App 里还没有推送(阶段 3):「都处理完了」下面那句不提推送 */
+  allClearBodyApp: string;
+  // 首屏缓存(mobile.md 1c):打开时先画上次的样子
+  /** 多久以前:刚才 / N 分钟前 / N 小时前 / N 天前(参数是秒) */
+  ago: (sec: number) => string;
+  /** 页头副标题:「3 小时前的样子 · 正在接上 MacBook…」 */
+  staleConnecting: (ago: string, name: string) => string;
+  /** 20 秒还没接上:「没接上 MacBook · 显示的是 3 小时前的样子」 */
+  staleOffline: (ago: string, name: string) => string;
+  /** 回答按钮还灰着时点了 */
+  notYetConnected: string;
+  // 「都处理完了」下面的「在干活」
+  workingTitle: (n: number) => string;
+  moreWorking: (n: number) => string;
+  // 回答送到没有(撤回条的位置)
+  delivered: (who: string) => string;
+  sending: (who: string) => string;
+  notDelivered: (who: string) => string;
   // 「全部」
   allSummary: (waiting: number, working: number, idle: number) => string;
   noAgents: string;
@@ -143,6 +163,7 @@ export const en: Text = {
   filesChanged: (n) => `Changed ${plural(n, "file", "files")}`,
   allChanges: "All changes",
   openTerminal: "Open its terminal",
+  openChat: "Open the conversation",
   sendPhoto: "Send it a photo",
   delegateTask: "Task for it",
   delegateSend: "Message to send",
@@ -153,6 +174,16 @@ export const en: Text = {
   allClearBody: "When an agent stops and needs you, you'll get a notification on this phone.",
   handledToday: (n) => ` Handled ${n} on your phone today.`,
   seeAll: "See all agents",
+  allClearBodyApp: "When an agent stops and needs you, it shows up here.",
+  ago: (s) => (s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`),
+  staleConnecting: (ago, name) => `As of ${ago} · connecting to ${name}…`,
+  staleOffline: (ago, name) => `Can't reach ${name} · showing ${ago}`,
+  notYetConnected: "Not connected to your computer yet — you can answer once it is",
+  workingTitle: (n) => `Working · ${n}`,
+  moreWorking: (n) => `${n} more working`,
+  delivered: (who) => (who ? `Delivered · ${who}` : "Delivered"),
+  sending: (who) => (who ? `Sending… · ${who}` : "Sending…"),
+  notDelivered: (who) => (who ? `Didn't reach ${who} — the card is back` : "Didn't go through — the card is back"),
   allSummary: (w, k, i) => `${w} waiting · ${k} working · ${i} idle`,
   noAgents: "No agents are running in gtree on your computer yet.",
   notInGtree: "It isn't in a gtree terminal — you can only see its status",
@@ -246,6 +277,7 @@ export const ja: Text = {
   filesChanged: (n) => `ファイル ${n} 個を変更`,
   allChanges: "すべての変更",
   openTerminal: "ターミナルを開く",
+  openChat: "会話を開く",
   sendPhoto: "画像を送る",
   delegateTask: "依頼する作業",
   delegateSend: "送るメッセージ",
@@ -256,6 +288,16 @@ export const ja: Text = {
   allClearBody: "agent がまた止まってあなたを待つと、このスマホに通知が届きます。",
   handledToday: (n) => `今日はスマホで ${n} 件対応しました。`,
   seeAll: "すべての agent を見る",
+  allClearBodyApp: "agent がまた止まってあなたを待つと、ここに表示されます。",
+  ago: (s) => (s < 90 ? "さっき" : s < 3600 ? `${Math.round(s / 60)} 分前` : s < 86400 ? `${Math.round(s / 3600)} 時間前` : `${Math.round(s / 86400)} 日前`),
+  staleConnecting: (ago, name) => `${ago}の状態 · ${name} に接続中…`,
+  staleOffline: (ago, name) => `${name} につながりません · ${ago}の状態です`,
+  notYetConnected: "まだパソコンにつながっていません。つながれば回答できます",
+  workingTitle: (n) => `作業中 · ${n}`,
+  moreWorking: (n) => `ほか ${n} 件が作業中`,
+  delivered: (who) => (who ? `届きました · ${who}` : "届きました"),
+  sending: (who) => (who ? `送信中… · ${who}` : "送信中…"),
+  notDelivered: (who) => (who ? `${who} に届きませんでした。カードを戻しました` : "届きませんでした。カードを戻しました"),
   allSummary: (w, k, i) => `待機 ${w} · 作業中 ${k} · アイドル ${i}`,
   noAgents: "パソコンの gtree で動いている agent はまだありません。",
   notInGtree: "gtree のターミナルにないため、スマホでは状態しか見られません",
@@ -349,6 +391,7 @@ export const zh: Text = {
   filesChanged: (n) => `它改了 ${n} 个文件`,
   allChanges: "全部改动",
   openTerminal: "打开它的终端",
+  openChat: "看对话",
   sendPhoto: "发图片给它",
   delegateTask: "交给它的任务",
   delegateSend: "要发给它的话",
@@ -359,6 +402,16 @@ export const zh: Text = {
   allClearBody: "哪个 agent 再停下来等你,会推送到这台手机。",
   handledToday: (n) => `今天在手机上处理了 ${n} 个。`,
   seeAll: "看看全部 agent",
+  allClearBodyApp: "哪个 agent 再停下来等你,会出现在这里。",
+  ago: (s) => (s < 90 ? "刚才" : s < 3600 ? `${Math.round(s / 60)} 分钟前` : s < 86400 ? `${Math.round(s / 3600)} 小时前` : `${Math.round(s / 86400)} 天前`),
+  staleConnecting: (ago, name) => `${ago}的样子 · 正在接上 ${name}…`,
+  staleOffline: (ago, name) => `没接上 ${name} · 显示的是${ago}的样子`,
+  notYetConnected: "还没接上电脑,接上就能答",
+  workingTitle: (n) => `在干活 · ${n}`,
+  moreWorking: (n) => `还有 ${n} 个在干活`,
+  delivered: (who) => (who ? `已送到 · ${who}` : "已送到"),
+  sending: (who) => (who ? `正在送… · ${who}` : "正在送…"),
+  notDelivered: (who) => (who ? `没送到 ${who},卡片放回来了` : "没送到,卡片放回来了"),
   allSummary: (w, k, i) => `${w} 个在等你 · ${k} 个在干活 · ${i} 个空闲`,
   noAgents: "电脑上的 gtree 里还没有 agent 在跑。",
   notInGtree: "它不在 gtree 的终端里,手机上只能看状态",

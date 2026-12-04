@@ -15,8 +15,9 @@ import { agentById, allAgents, answerNow, applyLines, applyRemote, bringToFront,
 import { setTab } from "../tabs";
 import { refreshPush } from "./push";
 import { REASONS, type Reason } from "./diagnose";
-import { agentsLoaded, currentScreen, setAgentsLoaded, setComputerName, setPairComputer, setPairInfo, setConnReason, setConnReasons, setConnRoute, setConnState, setLinkOk, setRouteNote, setScreen, tickNow } from "../source";
+import { agentsLoaded, currentScreen, setAgentsLoaded, setCachedAt, setComputerName, setPairComputer, setPairInfo, setConnReason, setConnReasons, setConnRoute, setConnState, setLinkOk, setRouteNote, setScreen, tickNow } from "../source";
 import { nav } from "../nav";
+import { openAgent } from "../pages/open";
 import { toast } from "../ui/toast";
 import { deviceId, deviceNameFromUA } from "./device";
 import { Remote, type RemoteConfig, RemoteError } from "./client";
@@ -26,6 +27,7 @@ import { cacheScopeOf } from "./e2e";
 import { addressHash, keepLinkInAddress, linkHash, pairFromPage, parsePairLink, type Pair } from "./link";
 import { clearTermCache, RemoteTerm } from "./term";
 import { RemoteConvo } from "./convo";
+import { clearOtherSnapshots, clearSnapshot, flushSnapshot, loadSnapshot, saveSnapshot, viewOf } from "./snapshot";
 
 const STORE_KEY = "gtree.remote";
 
@@ -208,7 +210,7 @@ function tryOpen() {
   else if (isDelegateId(p.card)) toast(t().remote.delegateHandled, { icon: "check", ms: 2400 });
   else if (a) {
     toast(t().remote.notWaiting, { icon: "check", ms: 2400 });
-    nav.push({ name: "terminal", id: a.id });
+    openAgent(a);
   }
 }
 
@@ -236,17 +238,28 @@ export function closeConvo(c: RemoteConvo) {
   c.dispose();
 }
 
+/** 电脑不再允许这台手机 / 忘掉这台电脑:存在手机上的那台电脑的东西(终端内容、首屏缓存)都删掉。 */
+function forgetComputer(key: string) {
+  const scope = cacheScopeOf(key);
+  clearTermCache(scope);
+  void clearSnapshot(scope);
+}
+
 function startRemote(cfg: RemoteConfig) {
   stopRemote();
   lastCfg = cfg;
   setScreen("remote");
   setConnState("connecting");
   setAgentsLoaded(false);
+  setCachedAt(0);
+  const scope = cacheScopeOf(cfg.key);
   remote = new Remote(cfg, {
     onAgents: (d) => {
       applyRemote(mapAgents(d), mapDelegates(d));
       applyLines(mapLines(d), mapStarters(d));
+      setCachedAt(0);
       setAgentsLoaded(true);
+      saveSnapshot(scope, d);
       tryOpen();
     },
     onState: (s) => {
@@ -277,8 +290,8 @@ function startRemote(cfg: RemoteConfig) {
     onPending: (c, check, limited) => {
       if (c) setPairComputer(c);
       setPairInfo(check ?? "", !!limited);
-      // 等确认 = 这台手机(还)没被允许:被移除过的话,之前缓存的终端内容不该留着
-      clearTermCache(cacheScopeOf(cfg.key));
+      // 等确认 = 这台手机(还)没被允许:被移除过的话,之前缓存的终端内容 / 首屏状态不该留着
+      forgetComputer(cfg.key);
       if (currentScreen() !== "pending") {
         stopTerms();
         nav.popToRoot();
@@ -287,7 +300,7 @@ function startRemote(cfg: RemoteConfig) {
     },
     onDenied: (c) => {
       if (c) setPairComputer(c);
-      clearTermCache(cacheScopeOf(cfg.key));
+      forgetComputer(cfg.key);
       stopTerms();
       nav.popToRoot();
       setScreen("denied");
@@ -304,7 +317,7 @@ function startRemote(cfg: RemoteConfig) {
     },
     onBadKey: () => {
       // 连接码作废了(电脑上换过):这台电脑的旧缓存也作废
-      clearTermCache(cacheScopeOf(cfg.key));
+      forgetComputer(cfg.key);
       stopRemote();
       nav.popToRoot();
       clearAgents();
@@ -326,16 +339,27 @@ function startRemote(cfg: RemoteConfig) {
     if (!remote) throw new RemoteError(503, undefined, "offline");
     return remote.startTask(path, agent, prompt, rid);
   });
-  setRemoteFailure((_id, status, code) => {
+  setRemoteFailure((_id, status, code, who) => {
     // 电脑上的画面已经换了(在电脑上答过了 / 换成下一个授权):什么都没按,刷新后看新的
     if (status === 409 && code === "gone") toast(t().remote.delegateHandledOnComputer, { icon: "check", ms: 2800 });
     else if (status === 409 && code === "prompt_changed") toast(t().remote.promptChanged, { icon: "rotate-ccw", ms: 3200 });
     else if (status === 409) toast(t().remote.notInGtree, { icon: "triangle-alert", ms: 3200 });
     else if (status === 401) toast(t().remote.badKey, { icon: "triangle-alert" });
-    else toast(t().remote.sendFailed, { icon: "triangle-alert" });
+    // 连着答几张时要点名是哪一张没送到;卡片随后重新对一遍状态放回来
+    else toast(t().home.notDelivered(who), { icon: "triangle-alert", ms: 3200 });
     void remote?.refresh();
   });
   remote.start();
+  // 首屏:电脑的第一份到之前,先画上次存在手机上的(mobile.md 1c)。只留这台电脑的,换下来的那台的删掉
+  const me = remote;
+  void clearOtherSnapshots(scope);
+  void loadSnapshot(scope).then((snap) => {
+    if (!snap || remote !== me || agentsLoaded() || currentScreen() !== "remote") return;
+    const d = viewOf(snap, Date.now());
+    applyRemote(mapAgents(d), mapDelegates(d));
+    applyLines(mapLines(d), mapStarters(d));
+    setCachedAt(snap.at);
+  });
   tickTimer = setInterval(tickNow, 30000);
   if (!listening && !isApp) {
     listening = true;
@@ -361,6 +385,8 @@ function foreground(on: boolean) {
   if (!on) {
     if (!hiddenAt) hiddenAt = Date.now();
     remote?.setVisible(false);
+    // 下次打开先画的那份:切后台时就写下(App 在后台可能被系统直接杀掉)
+    void flushSnapshot();
     // 锁屏 / 切后台:用着手机尺寸的终端还给电脑(docs/mobile.md 第八节)
     for (const term of terms) term.pause();
     return;
@@ -542,9 +568,9 @@ function previewScreen(shot: string) {
 
 /** 设置里的「断开这台电脑」:忘掉连接码,回引导页。 */
 export async function disconnect(forget = true) {
-  // 忘掉这台电脑时,存在手机上的终端内容一起清掉(安全审查 L4)
+  // 忘掉这台电脑时,存在手机上的终端内容、首屏缓存一起清掉(安全审查 L4)
   const key = remote?.cfg.key;
-  if (forget && key) clearTermCache(cacheScopeOf(key));
+  if (forget && key) forgetComputer(key);
   stopRemote();
   if (forget) {
     await forgetConfig();

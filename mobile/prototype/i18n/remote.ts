@@ -21,7 +21,6 @@ export interface Text {
   promptChanged: string;
   notInGtree: string;
   badKey: string;
-  sendFailed: string;
   homeScreenHint: string;
   /** 路的名字(细提示、连不上的原因里用) */
   routeName: { lan: string; tailscale: string; relay: string };
@@ -56,7 +55,6 @@ export const en: Text = {
   promptChanged: "The screen on the computer changed, so nothing was pressed. Check the latest",
   notInGtree: "This session isn't in a gtree terminal. Handle it on the computer",
   badKey: "Wrong connection code. Scan again",
-  sendFailed: "Didn't go through. Tap again",
   homeScreenHint: "Tap Share → “Add to Home Screen”. Opening from the icon connects right away and gets notifications",
   routeName: { lan: "Local network", tailscale: "Tailscale", relay: "Relay" },
   via: (k) => (k === "relay" ? "Connected via relay" : `Direct · ${k === "lan" ? "local network" : "Tailscale"}`),
@@ -87,7 +85,6 @@ export const ja: Text = {
   promptChanged: "パソコンの画面が変わったため、操作しませんでした。最新の状態を確認してください",
   notInGtree: "このセッションは gtree のターミナルにありません。パソコンで対応してください",
   badKey: "接続コードが違います。読み取り直してください",
-  sendFailed: "送信できませんでした。もう一度タップしてください",
   homeScreenHint: "共有 →「ホーム画面に追加」をタップすると、次からアイコンですぐ接続でき、通知も受け取れます",
   routeName: { lan: "LAN", tailscale: "Tailscale", relay: "中継" },
   via: (k) => (k === "relay" ? "中継経由で接続中" : `直接接続 · ${k === "lan" ? "LAN" : "Tailscale"}`),
@@ -118,7 +115,6 @@ export const zh: Text = {
   promptChanged: "电脑上的画面已经变了,没有按。请看一眼最新的",
   notInGtree: "这个会话不在 gtree 的终端里,请在电脑上处理",
   badKey: "连接码不对,请重新扫码",
-  sendFailed: "没发出去,请再点一次",
   homeScreenHint: "点分享 →「添加到主屏幕」,以后从图标打开就直接连上,还能收推送",
   routeName: { lan: "局域网", tailscale: "Tailscale", relay: "中继" },
   via: (k) => (k === "relay" ? "经中继连着" : `直连 · ${k === "lan" ? "局域网" : "Tailscale"}`),

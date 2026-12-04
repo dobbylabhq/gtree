@@ -9,8 +9,8 @@ import type { InputRef } from "nsh";
 import type { Agent } from "../data";
 import { isImagePath } from "../images";
 import { nav } from "../nav";
-import { agentById, answerNow, answerWithUndo, pendingAnswer, undoPending } from "../store";
-import { AnswerButtons, createArming, UndoBar, verbFor } from "../ui/answer";
+import { agentById, answerNow, answerWithUndo, deliveryState, pendingAnswer, undoPending } from "../store";
+import { AnswerButtons, createArming, DeliveryBar, UndoBar, verbFor } from "../ui/answer";
 import { viewerOpen } from "../ui/image-viewer";
 import { Btn, Icon, IconBtn, PageHeader, statusLabel } from "../ui/kit";
 import { closeTerm, openRemotePath, openTerm } from "../remote/boot";
@@ -139,9 +139,9 @@ export function TerminalPage(props: { id: string }) {
         </If>
         <If when={rterm && connState() === "online" && rterm.state() !== "online" && rterm.state() !== "exited"}>
           <View class="absolute inset-x-0 top-0 items-center" style={{ pointerEvents: "none" }}>
-            <View testID="term-reconnecting" class="mt-14 flex-row items-center gap-1.5 rounded-full bg-muted px-3 py-1 shadow-sm">
+            <View testID="term-reconnecting" class="mx-4 mt-14 max-w-[340px] flex-row items-center gap-1.5 rounded-2xl bg-muted px-3 py-1 shadow-sm">
               <View class="size-1.5 rounded-full bg-ai" />
-              <Text maxFontSizeMultiplier={1.2} class="text-xs text-muted-foreground">{t().term.reconnecting}</Text>
+              <Text maxFontSizeMultiplier={1.2} class="line-clamp-2 shrink text-xs leading-4 text-muted-foreground">{t().term.reconnecting}</Text>
             </View>
           </View>
         </If>
@@ -151,6 +151,14 @@ export function TerminalPage(props: { id: string }) {
               <UndoBar verb={p().verb} onUndo={undoPending} />
             </View>
           )}
+        </If>
+        {/* 撤回期过了:浮一个「正在送… / 已送到」(不占位置,终端不用跟着改尺寸) */}
+        <If when={!raw() && !pendingAnswer() && deliveryState()?.id === props.id}>
+          <View class="absolute inset-x-0 bottom-0 items-center pb-[calc(env(safe-area-inset-bottom)+72px)]" style={{ pointerEvents: "none" }}>
+            <Each of={deliveryState() ? [deliveryState()!] : []} key={(x) => x.n}>
+              {(x) => <DeliveryBar d={x()} />}
+            </Each>
+          </View>
         </If>
       </View>
       <ComposeSheet

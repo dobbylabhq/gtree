@@ -2,12 +2,20 @@
 // - 按风险分级(第 16 条):high 的没有「以后这类都允许」,「允许」要按住约 0.8 秒,按钮上有进度填充,松早了不算;
 //   low 的「以后这类都允许」放行范围用一行小字写在这排按钮下面(按钮外,按钮里只放名字)。
 // - 防连点(第 17 条):刚出现的 0.5 秒里按钮不响应、看着也稍淡;回答后先显示约 2 秒「已允许 · 撤回」才真正发出(store)。
-import { createAnimatedValue, effect, signal, Text, View } from "nsh";
+import { cleanup, createAnimatedValue, createMotion, effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { Ask } from "../data";
 import { t } from "../i18n";
 import { Btn, Icon } from "./kit";
 import { linkOk } from "../source";
+import { type Delivery, SENDING_SHOW_MS } from "../store";
+import { toast } from "./toast";
+
+/** 按钮还灰着时点了:真连还没接上(回到前台正在探活、先画着缓存)就说一声,别让人以为没点上(第 6 条)。
+ *  刚出现的 0.5 秒防连点不提示。 */
+function blocked() {
+  if (!linkOk()) toast(t().home.notYetConnected, { icon: "clock" });
+}
 
 /** 新卡出现后按钮多久才响应。 */
 export const ARM_MS = 500;
@@ -62,7 +70,7 @@ export function AnswerButtons(props: {
   const opt = (id: string) => props.ask.options.find((o) => o.id === id);
   const idx = (id: string) => props.ask.options.findIndex((o) => o.id === id);
   const pick = (id: string) => {
-    if (!props.armed) return;
+    if (!props.armed) return blocked();
     const o = opt(id);
     if (o) props.onChoose(id, o.label, idx(id));
   };
@@ -78,7 +86,7 @@ export function AnswerButtons(props: {
                 testID={`${pre()}opt-${o().id}`}
                 label={`${i() + 1}. ${o().label}`}
                 hint={o().hint}
-                onPress={() => props.armed && props.onChoose(o().id, o().label, i())}
+                onPress={() => (props.armed ? props.onChoose(o().id, o().label, i()) : blocked())}
               />
             )}
           </Each>
@@ -115,7 +123,7 @@ export function AnswerButtons(props: {
           when={isHighRisk(props.ask)}
           else={<Btn testID={`${pre()}allow`} tone="primary" size="lg" icon="check" label={opt("allow")?.label ?? t().chat.allow} onPress={() => pick("allow")} />}
         >
-          <HoldBtn testID={`${pre()}allow`} label={props.ask.kind === "delegate" ? t().chat.holdApprove : t().chat.holdAllow} disabled={!props.armed} onDone={() => pick("allow")} />
+          <HoldBtn testID={`${pre()}allow`} label={props.ask.kind === "delegate" ? t().chat.holdApprove : t().chat.holdAllow} disabled={!props.armed} onBlocked={blocked} onDone={() => pick("allow")} />
         </If>
       </View>
     </If>
@@ -123,7 +131,7 @@ export function AnswerButtons(props: {
 }
 
 /** 按住才生效的按钮:按下开始填充,填满(HOLD_MS)就算数;中途松手、手指滑走都不算,填充退回去。 */
-export function HoldBtn(props: { label: string; onDone: () => void; disabled?: boolean; testID?: string }) {
+export function HoldBtn(props: { label: string; onDone: () => void; disabled?: boolean; onBlocked?: () => void; testID?: string }) {
   const p = createAnimatedValue(0);
   const w = signal(320);
   const early = signal(false);
@@ -132,7 +140,8 @@ export function HoldBtn(props: { label: string; onDone: () => void; disabled?: b
   let downAt = 0;
   let earlyTimer: ReturnType<typeof setTimeout> | undefined;
   const down = async () => {
-    if (props.disabled || done) return;
+    if (props.disabled) return props.onBlocked?.();
+    if (done) return;
     holding = true;
     downAt = Date.now();
     early.set(false);
@@ -210,6 +219,36 @@ export function UndoBar(props: { verb: string; who?: string; onUndo: () => void;
       <Button testID="undo" onPress={props.onUndo} class="h-9 items-center justify-center rounded-full px-3.5 active:opacity-60">
         <Text maxFontSizeMultiplier={1.3} class="text-sm font-semibold text-primary-foreground underline">{t().chat.undo}</Text>
       </Button>
+    </View>
+  );
+}
+
+/** 撤回期过后、在撤回条的位置:「正在送…」(电脑超过 SENDING_SHOW_MS 还没回话才显示,网快时不闪)→「已送到 · 名字」。
+ *  灰底:主色底的撤回条表示「还能撤回」,换成灰底就是已经撤不回了。不用绿(绿只给 git)。 */
+export function DeliveryBar(props: { d: Delivery }) {
+  const shown = signal(props.d.state === "done");
+  if (!shown()) {
+    const timer = setTimeout(() => shown.set(true), SENDING_SHOW_MS);
+    cleanup(() => clearTimeout(timer));
+  }
+  return (
+    <If when={shown() || props.d.state === "done"}>
+      <DeliveryPill d={props.d} />
+    </If>
+  );
+}
+
+function DeliveryPill(props: { d: Delivery }) {
+  const m = createMotion({ enter: "fadeIn", duration: 160 });
+  const done = () => props.d.state === "done";
+  return (
+    <View testID={done() ? "delivered" : "sending"} class="h-12 flex-row items-center gap-2 self-center rounded-full bg-secondary px-4 shadow-sm" style={m.style}>
+      <If when={done()} else={<View class="size-2 rounded-full bg-muted-foreground" style={createMotion({ enter: "breathe" }).style} />}>
+        <Icon name="check" size={16} color="muted-foreground" />
+      </If>
+      <Text maxFontSizeMultiplier={1.3} class="truncate shrink text-sm font-medium text-secondary-foreground">
+        {done() ? t().home.delivered(props.d.who) : t().home.sending(props.d.who)}
+      </Text>
     </View>
   );
 }

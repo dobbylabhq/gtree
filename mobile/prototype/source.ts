@@ -36,6 +36,14 @@ const loaded = signal(false);
 export const agentsLoaded = () => loaded();
 export const setAgentsLoaded = (v: boolean) => loaded.set(v);
 
+/** remote 下:现在显示的是上次存在手机上的状态(mobile.md 1c 首屏缓存),值是那份状态存下的时刻(ms);0 = 是电脑刚给的。
+ *  用缓存时 agentsLoaded() 仍是 false(推送直达等「要真数据」的逻辑照旧等),界面按「有内容、但是旧的」画。 */
+const cachedAtSig = signal(0);
+export const cachedAt = () => cachedAtSig();
+export const setCachedAt = (ms: number) => cachedAtSig.set(ms);
+/** 有东西可画:电脑给的第一份到了,或者先用着缓存。 */
+export const hasView = () => loaded() || cachedAtSig() > 0;
+
 /** 当前时间(秒),真连时每 30 秒走一次,「等了几分钟」跟着它算。 */
 const now = signal(Math.floor(Date.now() / 1000));
 export const nowSec = () => now();

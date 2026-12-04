@@ -1,7 +1,7 @@
 // 原型的状态:信号都是私有的,页面经这些函数读写。
 import { batch, signal } from "nsh";
 import { AGENTS, type Agent, CONFLICTS, DEMO_DELEGATES, PROJECTS } from "./data";
-import { isRemote } from "./source";
+import { isRemote, setCachedAt } from "./source";
 import type { Line, Starter } from "./remote/map";
 import { t } from "./i18n";
 
@@ -55,10 +55,45 @@ let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 export const pendingAnswer = () => pending();
 export const UNDO_MS = 2000;
 
+/** 撤回期过后真正发出去的那一个:sending = 等电脑回话(超过 SENDING_SHOW_MS 才显示「正在送…」),done = 电脑按下了(「已送到」,
+ *  DELIVERED_MS 后收起)。失败不在这里:清掉、弹提示、卡片放回来。连着答下一张时直接让位给新的撤回条。 */
+export interface Delivery {
+  n: number;
+  id: string;
+  who: string;
+  state: "sending" | "done";
+}
+const delivery = signal<Delivery | null>(null);
+let deliverySeq = 0;
+let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
+export const deliveryState = () => delivery();
+export const SENDING_SHOW_MS = 300;
+export const DELIVERED_MS = 1600;
+function deliveryStart(id: string): number {
+  if (deliveryTimer) clearTimeout(deliveryTimer);
+  deliveryTimer = undefined;
+  const n = ++deliverySeq;
+  delivery.set({ n, id, who: agentById(id)?.worktree ?? "", state: "sending" });
+  return n;
+}
+function deliveryDone(n: number) {
+  const d = delivery();
+  if (!d || d.n !== n) return;
+  delivery.set({ ...d, state: "done" });
+  deliveryTimer = setTimeout(() => {
+    if (delivery()?.n === n) delivery.set(null);
+  }, DELIVERED_MS);
+}
+function deliveryFailed(n: number) {
+  if (delivery()?.n === n) delivery.set(null);
+}
+
 /** 回答一张卡片:先出队、显示「已允许 · 撤回」,2 秒后才真正发出。
  *  `onSent` 在真正发出时调(终端页用它往终端里按那个数字)。 */
 export function answerWithUndo(id: string, label: string, verb: string, onSent?: () => void, key?: string) {
   commitPending(); // 上一张还在等撤回:先让它发出去
+  // 上一张的「已送到」不用再显示,新的撤回条直接盖上去(没送到照样会弹提示)
+  delivery.set(null);
   queue.update((q) => q.filter((x) => x !== id));
   pending.set({ id, label, verb, key, fp: key ? agentById(id)?.ask?.fp : undefined });
   pendingSent = onSent;
@@ -88,10 +123,15 @@ function commitPending() {
   pendingSent = undefined;
   pending.set(null);
   const remote = isRemote() && !!p.key;
+  const n = deliveryStart(p.id);
   if (remote) markAnswered(p.id);
   answer(p.id, p.label);
-  if (remote) sendRemote(p.id, p.key!, p.fp);
-  sent?.();
+  if (remote) sendRemote(p.id, p.key!, p.fp, n);
+  else {
+    // 演示 / 终端里直接按键:没有回执,当场算送到
+    sent?.();
+    setTimeout(() => deliveryDone(n), 150);
+  }
 }
 
 // ───────── 真连电脑 ─────────
@@ -100,8 +140,8 @@ let remoteSend: ((id: string, key: string, fp?: PendingAnswer["fp"]) => Promise<
 export function setRemoteSender(fn: typeof remoteSend) {
   remoteSend = fn;
 }
-/** 回答失败时让 boot 重新对一遍状态、并弹提示。 */
-let remoteFailed: ((id: string, status: number, code?: string) => void) | undefined;
+/** 回答失败时让 boot 重新对一遍状态、并弹提示(`who` 是哪一张,连着答几张时提示要点名)。 */
+let remoteFailed: ((id: string, status: number, code: string | undefined, who: string) => void) | undefined;
 export function setRemoteFailure(fn: typeof remoteFailed) {
   remoteFailed = fn;
 }
@@ -112,12 +152,18 @@ function markAnswered(id: string) {
   answered.set(id, { until: Date.now() + 8000, sig: agentById(id)?.ask?.sig });
 }
 
-function sendRemote(id: string, key: string, fp?: PendingAnswer["fp"]) {
-  remoteSend?.(id, key, fp).catch((e: { status?: number; code?: string }) => {
-    answered.delete(id);
-    remoteFailed?.(id, e?.status ?? 0, e?.code);
-    reconcileQueue();
-  });
+function sendRemote(id: string, key: string, fp: PendingAnswer["fp"] | undefined, n: number) {
+  const who = delivery()?.n === n ? delivery()!.who : (agentById(id)?.worktree ?? "");
+  if (!remoteSend) return deliveryFailed(n);
+  remoteSend(id, key, fp).then(
+    () => deliveryDone(n),
+    (e: { status?: number; code?: string }) => {
+      deliveryFailed(n);
+      answered.delete(id);
+      remoteFailed?.(id, e?.status ?? 0, e?.code, who);
+      reconcileQueue();
+    },
+  );
 }
 
 /** 按当前 agents 对一遍队列:不再等的出队,新在等的按等得久的在前排到后面,原有顺序不动。 */
@@ -181,7 +227,7 @@ export async function startTask(line: Line, agent: Starter, prompt: string, rid:
   if (!isRemote() || !taskStarter) {
     const id = `${STARTED_PREFIX}demo-${rid}`;
     agents.update((list) => [
-      { id, project: line.project, worktree: line.name, branch: line.branch, status: "working", doing: t().home.newSession(prompt), changes: [], tab: id },
+      { id, project: line.project, worktree: line.name, branch: line.branch, status: "working", doing: t().home.newSession(prompt), changes: [], tab: id, program: agent.id },
       ...list,
     ]);
     return id;
@@ -190,7 +236,7 @@ export async function startTask(line: Line, agent: Starter, prompt: string, rid:
   const id = `${STARTED_PREFIX}${tab}`;
   if (!started().some((p) => p.id === id)) {
     started.update((l) => [
-      { id, project: line.project, worktree: line.name, branch: line.branch, status: "working", doing: t().task.startingAgent(agent.name), changes: [], tab, at: Date.now() },
+      { id, project: line.project, worktree: line.name, branch: line.branch, status: "working", doing: t().task.startingAgent(agent.name), changes: [], tab, program: agent.id, at: Date.now() },
       ...l,
     ]);
   }
@@ -212,7 +258,9 @@ export function clearAgents() {
     starters.set(null);
     queue.set([]);
     pending.set(null);
+    delivery.set(null);
     answered.clear();
+    setCachedAt(0);
   });
 }
 
@@ -270,6 +318,7 @@ export function resetAll() {
     handled.set(0);
     notes.set({});
     pending.set(null);
+    delivery.set(null);
     swiped.set(false);
     started.set([]);
     lines.set(demoLines());
