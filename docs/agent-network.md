@@ -1,245 +1,181 @@
-# Agent 协作网络(设计)
+# Agent network
 
-> **改名(2026-11-06)**:原来的「托」改叫「委派」(工具名 `delegate`)。实现方式也改了:不再做成一个写死的工具,
-> 而是 gtree 提供基础能力(开标签、发话、等做完、读结论、请用户批准)+ 插件组合;内置插件 `delegate` 就是下文说的「委派」。
-> 实现见 architecture.md「委派与 agent 插件」,进度见 todo.md B7「P3 委派」。
-> 委派请求卡片也能在手机上批准 / 拒绝(2026-11-07):手机「等你」页和电脑右下角是同一张卡,一边处理另一边立刻消失;护栏仍由界面判,
-> 「这个项目总是允许」只在电脑上给。接口见 mobile.md 第六节「委派卡片」。
+> 中文版: [agent-network.zh-CN.md](agent-network.zh-CN.md)
 
+Design notes: why the agent network exists, what it is, and the rules it follows. Implementation details live in
+[architecture.md](architecture.md) ("Agent network" and "Delegation and agent plugins").
 
-> 状态:**P0 + P1 + P2 已实现**(2026-10-08:`50c09ec` 后端、`36d4a94` 协作视图),P2 / P3 未做。
-> 待办见 [todo.md](todo.md) 的 B7;数据流见 [architecture.md](architecture.md)「Agent 协作网络」。
-> 本文只记「为什么 / 是什么 / 怎么分期」;做完一期,把实现细节补进 architecture.md。
+## The problem
 
-## 要解决的问题
+A user has several projects open, each with a few worktrees, and the projects depend on each other (a website calls a
+backend API, an app uses a shared crate). Each worktree may have its own agent running.
 
-用户同时开着好几个项目,每个项目有几个 worktree 各做一个功能,项目之间还有依赖
-(网站调后端接口、App 用共享 crate…)。每个 worktree 里可能跑着一个 claude。
+Without gtree these agents can't see each other: the agent changing the login API in `backend` doesn't know someone is
+changing the caller in `website`, and a new session doesn't know how far the previous one on this branch got or what it
+tried. `git log` only has results, not intent or process.
 
-现在这些 agent **互相看不见**:在 backend 改登录接口的 agent 不知道 website 那边有人正
-在改调用方;新开的会话也不知道这条分支上一个 agent 做到哪、试过什么。普通的 git log
-只有结果,没有意图和过程,对 agent 几乎没用。
+Goal: **with gtree installed, agents get eyes** — they can see what agents in other projects and worktrees are doing,
+ask them questions and delegate work to them; and the user sees all of it in one place and can **start work from any
+worktree**.
 
-目标:**装了 gtree,agent 就有了一双眼睛** —— 工作时能看到别的项目、别的 worktree 里的
-agent 在干什么,需要时能问它们、委派它们干活;而用户能在一张图上看清这一切怎么运作,
-并且**从图上任何一个 worktree 直接开始工作**。
+## Decisions
 
-## 已定的决策
-
-| # | 决策 | 理由 |
+| # | Decision | Why |
 |---|---|---|
-| 1 | agent 之间「问」走**会话分身**,不打扰对方本人 | 对方可能正在干活、或用户正在和它对话;分身带着它的全部上下文回答,用完即弃 |
-| 2 | 「看」「问」自动放行;「委派」默认要用户批准 | 前两者只读不改代码;委派会花钱、会改代码,半夜派出五个 agent 要能拦住 |
-| 3 | 协作视图是一张**图**(项目 → worktree → agent),图上任一 worktree 都能直接发起 claude 提问 | gtree 不只是旁观者,而是「在任何地方开始工作」的入口 |
-| 4 | **不做向量化**当地基;用结构化关系 + 全文检索,存本地 SQLite | agent 要的是精确指路(谁在改哪个文件、为什么),不是「大概相似」;代码天天变,向量索引永远过时 |
-| 5 | **gtree 自己不思考** | 拆任务、决定问谁是原始 agent 的事;gtree 一旦自己判断,就和 agent 抢方向盘,人也看不懂谁做的决定 |
+| 1 | Asking another agent goes to a **fork of its session**, not the agent itself | It may be busy, or the user may be talking to it. The fork answers with its full context and is thrown away |
+| 2 | Looking and asking are allowed automatically; **delegating needs the user's approval** | Looking/asking are read-only. Delegation costs money and changes code — five agents dispatched at midnight must be stoppable |
+| 3 | The view is a **map** (project → worktree → agent); any worktree on it can start a new session or ask the agent there | gtree is a place to start work, not only an observer |
+| 4 | **No vector index** as the foundation: structured relations + text search in local SQLite | Agents need precise pointers (who is changing which file, and why), not "roughly similar"; code changes daily, so a vector index is always stale |
+| 5 | **gtree doesn't think** | Splitting tasks and choosing whom to ask is the originating agent's job. If gtree decided, it would fight the agent for the wheel and nobody could tell who made a decision |
 
-## 概念
+## Concepts
 
-- **项目**:用户加进 gtree 的仓库(现在侧栏「项目」里那些)。
-- **worktree**:项目里的一条工作线。
-- **agent**:某个 worktree 里的一个 claude 会话。gtree 内嵌终端里起的,gtree 管得了它的终端;
-  用户在 iTerm 里自己开的,只能看、能问(jsonl 在磁盘上),不能委派。
-- **依赖边**:项目之间的依赖。自动识别(Cargo path/git 依赖、package.json 依赖与 workspace、
-  go.mod replace…)+ 用户手动声明(「website 调用 backend 的 API」)。
-- **链**:一次协作的调用树。**你在跟谁说话,谁就是根(原始 agent)**;它看 / 问 / 委派别人,就在下面
-  长出子节点。同一时间可以有多条链。
+- **Project**: a repository added to gtree (the sidebar's Projects).
+- **Worktree**: one line of work in a project.
+- **Agent**: an agent session in a worktree. Sessions started in gtree's embedded terminal are fully managed (gtree owns
+  the terminal); sessions the user started in another terminal can be looked at and asked (the transcript is on disk), but
+  not delegated to.
+- **Dependency edge**: detected automatically (Cargo path/git dependencies, package.json dependencies and workspaces…) or
+  declared by the user ("website calls backend's API").
+- **Chain**: the call tree of one collaboration. Whoever you are talking to is the root; when it looks at / asks /
+  delegates to others, children grow beneath it. Several chains can exist at once.
 
-## 三种动作
+## Three actions
 
-| 动作 | 底层 | 打扰对方 | 成本 |
+| Action | Mechanism | Disturbs the other agent | Cost |
 |---|---|---|---|
-| **看** | 查账本:对方在哪个项目 / 分支、在干什么、改了哪些文件、声明的意图 | 否 | ≈0,不调模型 |
-| **问** | `claude -p --resume <对方会话> --fork-session "<问题>" --output-format json`,拿回答,丢弃分身 | 否 | 一次模型调用 |
-| **委派** | 往对方收件箱放一条请求,它这一轮结束时收到;或在目标 worktree **新开一个可见的 claude 标签**专门干这件事 | 前者占它下一轮;后者不占 | 一个完整任务 |
+| **Look** | Query the ledger: which project/branch the other agent is on, what it is doing, which files it touched, its declared intent | No | ~0, no model call |
+| **Ask** | `claude -p --resume <their session> --fork-session "<question>" --output-format json`; take the answer, discard the fork | No | One model call |
+| **Delegate** | Open a new, visible agent tab in the target worktree for this task (after the user approves) | No | A full task |
 
-### 验证记录(2026-10-08,claude 2.1.294,临时目录)
+Verified behaviour of asking: the fork answers correctly from the original session's context; the original session's
+transcript is unchanged (same line count and hash); the JSON answer includes `result` / `session_id` / `total_cost_usd` /
+`usage` and hits the prompt cache. Each ask leaves a fork transcript behind, so gtree records fork ids in the ledger and
+keeps them out of the normal conversation list.
 
-- 分叉别人的会话无界面回答:**可行**。分身答对了原会话里约定的暗号。
-- 原会话 jsonl **前后行数与哈希都不变** —— 分叉不改原会话。
-- 回答是 JSON(`result` / `session_id` / `total_cost_usd` / `usage`),会命中缓存(这次读了 13797 个缓存 token)。
-- 用 haiku 一次约 8 s、约 $0.01。
-- 副作用:每问一次多一个分身 jsonl。**gtree 要在账本里记下分身 id**,历史对话列表里藏起来(或归到「分身」分组),并定期清理。
-- 未测:分叉一个**正在被交互进程写入**的会话。P1 前补测。
+Note: `claude -p` usage is billed separately from a Claude subscription's interactive quota.
 
-## 协作图(视图)
+## The view (Inbox)
 
-侧栏第七个视图。左边是关系图,右边是选中那条链的调用树:
+The first screen answers "is anything waiting for me, and if not, what are my agents doing": waiting for you / worth a
+look / working now. Rows are clickable and open that session; agent-to-agent traffic (who is asking whom, who left whom a
+message, who delegated what) hangs under the row it concerns, and the answer to a question you asked expands in place.
 
-```
-┌ 协作 ───────────────────────────────────────────┬ 调用链:你 → A「登录改成 OAuth」 ──────┐
-│                                                  │ ▸ 你 → A   修改登录接口      进行中 3m │
-│   [backend]━━━━━━━━━━━━━━┓ 依赖                   │   ├ A 看 账本  谁在改 auth/?   0ms   │
-│    ├ feat/oauth   ⟳ A ←原始 ──问──▶ B            │   ├ A 问 B(分身) token 刷新怎么做 12s │
-│    └ fix/token    ◌ B         ┃                  │   │   └ 「refresh 放在…」   [展开]    │
-│   [website] ◀━━━━━━━━━━━━━━━━━┛                  │   └ A 委派 C(新标签) 前端改调用 待批准 │
-│    └ main         ◌ C  ◀──委派(待批准)── A          │      [批准] [拒绝] [看终端]          │
-│   [mobile]                                       │                                      │
-│    └ feat/login   🔔 D 等你                       │                                      │
-│                                                  │                                      │
-│   ┌ 在 website / main 提问 ────────────────────┐ │                                      │
-│   │ 前端登录页要配合 OAuth 改什么?        [↩]   │ │                                      │
-│   └ ○ 新开会话  ○ 问现有 agent(分身) ──────────┘ │                                      │
-└──────────────────────────────────────────────────┴──────────────────────────────────────┘
-```
+Below it, **Project map** shows projects (connected by dependency edges) → worktrees → agents, with live lines for
+conversations in progress. Pan and zoom like a map (pinch / ⌘+scroll around the pointer, double-click empty space to fit).
+Click any worktree to start working there:
 
-- **节点**:项目(依赖边连起来)→ worktree → agent(状态图标沿用侧栏那套:转圈 / 铃铛 / 机器人)。
-- **边**:看 / 问 / 委派实时出现,问的时候线上有流动,回答回来闪一下;依赖边常驻。
-- **在任何 worktree 发起提问**:点图上任一 worktree,弹出输入框。两种方式:
-  - **新开会话**:在那个 worktree 起一个 claude 标签,首条消息就是这句话,之后它就是一条新链的根
-    (AI tab 里也能看到它);
-  - **问现有 agent**:对它的会话分身提问,不打扰它本人,回答直接显示在调用树里。
-- **调用树**:每个节点可展开看问了什么、答了什么、耗时、token / 费用;一键跳到对应终端
-  (已做「去看看」:gtree 内嵌终端里的直接切过去;用户自己终端里的拿不到窗口,改为按会话 id
-  只读回放 —— 激活别家终端的窗口要「自动化」权限,不做);
-  随时介入(批准 / 拒绝委派、接管终端、中止节点)。
+- **New session**: opens an agent tab there with your text as the first message; it becomes the root of a new chain.
+- **Ask the AI here**: asks a fork of the existing session; the agent itself is not interrupted.
 
-## gtree 的角色
+"Take a look" jumps to the session: sessions in gtree's terminals switch to that tab; sessions in other terminals open
+as a read-only replay (activating another app's window would need the Automation permission, which gtree doesn't ask for).
 
-**不是 agent,是这些 agent 的「操作系统 + 交换机 + 黑匣子」。**
+## gtree's role
 
-| 角色 | 做什么 | 为什么只能是 gtree |
+**Not an agent — the agents' operating system, switchboard and flight recorder.**
+
+| Role | What it does | Why only gtree can |
 |---|---|---|
-| 户籍 | 知道有哪些项目、worktree、agent 进程,进程 ↔ 会话 id 的对应 | 进程是 gtree 起的(持有 PTY),会话 id 由 hook 上报,只有它能对上 |
-| 交换机 | agent 之间不直接通信,一律走 gtree 的 MCP 工具 | agent 自己用 Bash 跑 `claude -p` 也行,但不知道对方会话 id,没人看得见、管得住 |
-| 守门人 | 批准、派生层数上限、预算、防循环、并发上限、对方忙 / 用户正在和它对话时不打断 | 规则只能在中心点执行 |
-| 记录员 | 每次看 / 问 / 委派写进账本 | 协作图和回溯的数据来源 |
-| 窗口 | 把过程画出来,人随时能介入 | 「让用户看到底层怎么运作」 |
+| Registry | Knows the projects, worktrees, agent processes, and which process is which session | gtree spawned the processes (owns the PTY) and receives session ids from hooks |
+| Switchboard | Agents don't talk directly; everything goes through gtree's MCP tools | An agent could run `claude -p` itself, but wouldn't know the other session's id, and nobody could see or control it |
+| Gatekeeper | Approval, depth limit, concurrency limit, no recursive asking, not interrupting a busy agent | Rules can only be enforced at a central point | Rules can only be enforced at a central point |
+| Recorder | Every look / ask / delegation is written to the ledger | Source for the map and for looking back |
+| Window | Draws the process so a human can step in at any time | Users should see how it works underneath |
 
-**不做**:拆任务、决定问谁;存代码内容(在 git 里);用自己的模型总结(gtree-ai 保持可选)。
+gtree does **not** split tasks, choose whom to ask, store code (that's git), or summarize with its own model.
 
-## 数据:本地 SQLite 账本
+## Data: local SQLite ledger
 
-`~/.gtree/gtree.db`,WAL 模式(hook 子进程 `gtree agent-event` 和 GUI 并发写;单条插入毫秒级,
-不违反 hook「不能卡住对话」的规矩)。rusqlite bundled,纯本地;全文检索用 FTS5。
+`~/.gtree/gtree.db`, WAL mode (the hook subprocess `gtree agent-event` and the GUI write concurrently; a single insert takes
+milliseconds, so hooks never stall the conversation). rusqlite bundled; local only.
 
-| 表 | 内容 | 来源 |
+| Table | Contents | Source |
 |---|---|---|
-| projects / worktrees | 注册表 | 现在的 `recent.json` + worktree 扫描 |
-| deps | 项目依赖边(自动 / 手动) | 清单文件扫描 + 用户声明 |
-| sessions | agent 会话:项目、worktree、分支、终端标签、是否分身 | hook + jsonl 扫描 |
-| events | 只追加:会话开始结束、每轮提问、动了哪些文件、命令与结果、状态变化 | hook |
-| links | 链上的边:谁看 / 问 / 委派了谁、问题、回答、耗时、费用、批准状态 | MCP 调用 |
-| checkpoints | 每轮的影子提交(存在各仓库 `refs/gtree/agent/…`,这里只记提交号)+ 交接摘要 | Stop hook |
-| claims | 「这块我在改」的声明(带意图、过期时间) | MCP `claim` |
+| projects / worktrees | Registry | Opened repositories + worktree scan |
+| deps | Dependency edges (automatic / manual) | Manifest scan + user declarations |
+| sessions | Agent sessions: project, worktree, branch, terminal tab, whether it is a fork | Hooks + transcript scan |
+| events | Append-only: session start/end, prompts, files touched, state changes | Hooks |
+| links | Edges of a chain: who looked at / asked / delegated to whom, question, answer, duration, cost, approval state | MCP calls |
+| turns | One row per turn: prompt, summary, files, checkpoint | Stop hook |
 
-**可重建 vs 一手数据**:会话内容来自 jsonl、代码来自 git,账本大部分是把它们串起来的索引,
-删了能重扫。真正只在 gtree 里的是:意图 / 声明、交接摘要、链上的问答、手动依赖边 —— 这部分
-提供导出。现有的 `agent-*.json`、快照 JSON 迁进来。
+Most of the ledger is an index over things that can be rebuilt (transcripts, git). Data that exists only in gtree: intents,
+handoff summaries, questions and answers on chains, manual dependency edges.
 
-## 接口
+Hook events are appended to the ledger in addition to the per-worktree agent state files, which the UI still reads.
+Projects are registered when opened; MCP and hooks register unknown projects on the fly. Every "look" MCP call is also
+recorded, so "who is looking at whom" is visible too.
 
-**MCP(agent 主动问,主通道)** —— `gtree mcp`(stdio),`gtree install-claude` 一并注册:
+## Interfaces
 
-| 工具 | 动作 | 放行 |
+**MCP (agents ask; primary channel)** — `gtree mcp` (stdio), registered when you connect an agent:
+
+| Tool | Action | Approval |
 |---|---|---|
-| `who_is_working(project?)` | 看:哪些 agent 在干活、在干什么 | 自动 |
-| `who_touches(path)` | 看:谁在改这个文件(含其他项目里依赖它的) | 自动 |
-| `project_deps(project)` | 看:依赖谁、被谁依赖 | 自动 |
-| `history(branch)` | 看:这条分支之前的轨迹与交接摘要 | 自动 |
-| `ask(agent, question)` | 问:分身回答 | 自动 |
-| `delegate(worktree, task, mode)` | 委派:收件箱 / 新开标签 | **要批准** |
-| `claim(path, intent)` | 声明占用 | 自动 |
+| `who_is_working(project?)` | Look: which agents are working, on what | Automatic |
+| `who_touches(path)` | Look: who is changing this file (including projects that depend on it) | Automatic |
+| `project_deps(project)` | Look: what this project depends on and what depends on it | Automatic |
+| `history(branch)` | Look: previous turns and handoff summaries on this branch | Automatic |
+| `recall(query)` | Search earlier turns across projects | Automatic |
+| `ask(agent, question)` | Ask: answered by a session fork | Automatic |
+| `tell` / `read_message` / `wait_reply` | Leave a message for another session and read replies | Automatic |
+| `open_agent_tab`, `send_to_tab`, `wait_tab_idle`, `read_tab_result`, … | Building blocks for delegation (the built-in `delegate` plugin combines them) | **Opening a tab and sending text need approval** |
 
-另有一组模拟器工具(`sim_*`,本机装了 Xcode 才列出):打开这条 worktree 的 iOS 模拟器、截图、点击、滑动、输入、装 / 启动 App,画面显示在 gtree 右面板。见 architecture.md「内置 iOS 模拟器」。
+There is also a set of simulator tools (`sim_*`, listed only when Xcode is installed); see architecture.md ("Built-in iOS
+simulator").
 
-**hook(被动看,辅助)**:`SessionStart` 只注入和这个会话有关的几条(按依赖边、文件重叠筛),
-塞多了反而干扰 agent;收件箱在对方一轮结束时投递(`Stop` hook 的 `decision: block` + `reason`
-让它接着处理 —— **待验证**,而且要和「hook 先输出 `{}`」的规矩协调:有信才输出 block,
-没信照旧 `{}`)。
+**Hooks (passive; supporting channel)**: `SessionStart` injects only the few items relevant to this session (filtered by
+dependency edges and file overlap) — more would distract the agent.
 
-## 守门规则
+## Memory
 
-- 看 / 问自动;委派要批准(以后可按项目开「信任」自动放行)。
-- 派生层数上限 2(根 → 委派 → 再委派为止);每条链有预算上限,超了暂停等用户。
-- 防循环:A 问 B、B 又问 A 时直接回账本里的已有回答或拒绝。
-- 对方正在干活或用户正在和它对话时,「委派」只进收件箱,不插嘴。
-- 分身会话不进历史对话列表,按天清理。
+- **Every turn**: on Stop, `gtree agent-event` spawns a detached `gtree checkpoint` (so Claude isn't held up), which records
+  the turn in `turns`: the full prompt, a **handoff summary** (the agent's last text reply from the transcript — no extra
+  model call), the files touched, and a checkpoint.
+- **Checkpoints**: taken only if the worktree changed since the last checkpoint (or HEAD). Using a temporary
+  `GIT_INDEX_FILE`: `read-tree HEAD` → `add -u` → add untracked files under 1 MB → `write-tree` → `commit-tree`, stored at
+  `refs/gtree/agent/<session>`. **The user's index, branches and log are never touched** (covered by tests). Checkpoints of
+  a session chain together; if the user committed in between, the chain restarts from the new HEAD. Sessions that ended
+  more than 30 days ago are pruned together with their refs.
+- **For new sessions**: SessionStart injects "the previous session on this worktree: what it was asked, what it said last,
+  which files it touched, and where its checkpoint is (`git diff HEAD refs/gtree/agent/<session>`)".
+- **For agents**: `history` lists turns by session; `recall` searches earlier turns across projects (multi-word AND, using
+  LIKE rather than FTS5 — the data is small and FTS5's default tokenizer doesn't split Chinese).
+- **For humans**: the History graph's "Agent" toggle (on by default) adds checkpoint refs from the last 3 days as lanes
+  growing from HEAD, labelled with the session id and titled with that turn's prompt.
 
-## 分期
+## Delegation
 
-| 期 | 内容 | 验收 |
-|---|---|---|
-| P0 地基 | SQLite 账本;迁移 agent 状态与快照;项目 / worktree 注册表;依赖自动识别 + 手动声明 | 现有功能不退化;`gtree deps` 能列出项目间依赖 |
-| P1 眼睛 | `gtree mcp` 的看 / 问工具;SessionStart 注入;协作图(只读 + 在任意 worktree 发起提问) | 在 A 里问「谁在改 auth」能答对;图上点 website/main 能直接开会话提问 |
-| P2 记忆 | 影子提交检查点、交接摘要、FTS 检索、Graph 上的 agent 泳道 | 新会话开头就知道「上次做到哪、试过什么」 |
-| P3 双手 | claim;委派(收件箱 / 新标签)+ 批准流程 + 调用树里的父子追踪 | A 委派 C 改前端,用户在图上批准后 C 开工,结果回到 A |
-| 以后 | 向量检索(可选)、团队共享(同步 / 权限,另一个产品) | — |
+An agent can hand a complete task to another worktree. gtree shows a **Delegation request** card (who, where, what to
+open, the exact instructions); only after you approve does a visible Claude Code / Codex tab open there. When it finishes,
+the result is reported back to the requesting agent. The same card can be approved or rejected from the phone; handling
+it on one side removes it from the other. "Always allow for this project" is set on the desktop only.
 
-P1 做完先验证核心假设:**有了这双眼睛,agent 是否真的干得更好**。不成立就不往后做。
+Delegation is a plugin built on gtree's primitives (open a tab, send text, wait until idle, read the result, ask the user
+for approval). Drop a `plugin.toml` + script into `~/.gtree/plugins` to add another agent-callable workflow.
 
-## P2 记忆(已实现)
+### Guard rules
 
-- **每一轮**:Stop hook 时 `gtree agent-event` 起一个脱离的后台进程 `gtree checkpoint`(不拖住
-  Claude),记一轮到账本 `turns` 表:完整提问(取事件流水里 UserPromptSubmit 的原文)、**交接摘要**
-  (会话记录尾部 claude 最后那段文字回复,不另调模型)、动了的文件、检查点。
-- **检查点**:工作区相对上一个检查点(或 HEAD)有变化才打。临时 `GIT_INDEX_FILE` 里 `read-tree HEAD`
-  → `add -u` → 加 1MB 以内的未跟踪文件 → `write-tree` → `commit-tree`,挂到
-  `refs/gtree/agent/<会话>`。**不碰用户的暂存区、分支、log**(有测试锁住)。同一会话首尾相连;
-  用户中间提交过(HEAD 不再是上一个检查点的祖先)就从新 HEAD 重新长。作者是
-  「Claude · gtree 检查点」。30 天前结束的会话连同 ref 一起清(一天最多扫一次)。
-- **给新会话**:SessionStart 注入「这个 worktree 上一个会话:问了什么、最后说了什么、动过哪些文件、
-  检查点在哪(`git diff HEAD refs/gtree/agent/<会话>`)」。
-- **给 agent 查**:MCP `history` 按会话列每一轮;`recall` 跨项目搜以前的轮次(多词 AND)。
-  用 LIKE 而不是 FTS5:数据量小,而且 FTS5 默认分词不切中文。
-- **给人看**:Graph 工具条「Agent」开关(默认开):最近 3 天的检查点 ref 也当遍历起点,图上就是一条条
-  从 HEAD 长出来的泳道,标签「claude · 会话前 8 位」(AI 色),标题是那一轮的提问。
+- Look and ask are automatic; opening tabs and sending text need approval (or a per-project "always allow", revocable in
+  Settings). Plugins can't bypass this.
+- Delegation depth is at most 2; at most 4 delegated agents work at the same time.
+- Forks only answer: file-editing and shell tools (`Edit Write MultiEdit NotebookEdit Bash`) are disabled for them.
+- No recursion: forks run with `GTREE_FORK=1`, and their MCP server refuses to ask anyone else; hooks ignore their events.
+- Forks run in the other session's working directory (Claude finds transcripts by cwd), with inherited Claude
+  session-marker variables cleared.
 
-## 实现与设计的出入(P0 / P1)
+## Across people
 
-- **事件**:hook 事件在原有状态文件之外**追加**进账本(`events` 表);状态文件没迁走 —— 工作台的
-  1.5s 轮询仍读它,迁移没有收益,只有风险。
-- **项目登记**:打开仓库时登记;协作视图首次加载、`gtree deps` 会把「最近打开」补登记进来;
-  MCP / hook 遇到没登记的项目也会顺手登记。
-- **「委派」**:目前只有用户从协作图上「新开会话」(记成 你 → 委派 → 那里);agent 之间的委派(`delegate`
-  工具 + 收件箱 + 批准)是 P3。
-- **看也记账**:每次 MCP 看类调用都记一条往来(`look`),协作图上画蓝线 —— 这样「谁在看谁」也可见。
+The same interaction model extends to teammates (sidebar **Teammates**), but the transport is different: gtree syncs only
+metadata and messages through the team's own git repository; code stays on each person's git remote.
 
-## 备注:「委派」的投递方式与团队版(2026-10-08)
+**Security rule**: anything a teammate sends is external input to your agent and can carry prompt injection. A message or
+delegation from someone else **always** needs the recipient's own approval, enforced by gtree, with the full text and its
+source shown before approving. Answers from "ask" go back to someone else, so asking can be turned off per project.
 
-**发现**:Claude Code 自带「跨会话消息」—— 本机各 claude 会话之间用 `ListAgents` 找人、`SendMessage`
-发消息(走本地 unix socket,`/tmp/cc-socks/<pid>.sock`)。消息送进对方**正在跑的会话**的队列;
-两个会话权限模式不同时,接收方先扣住、问它的用户批准,放行后对方 Claude 才看到。2026-10-08 两个
-gtree 会话就用它对过一次文件恢复(发 → 被扣 → 用户批准 → 对方核对 → 回信),整个过程在 gtree 的
-AI tab 里看得到。注意:这是 Claude Code 的功能,不是 gtree 的。
+## Open questions
 
-**对 P3 的影响**:原计划「委派」自己做收件箱,在对方一轮结束时用 Stop hook 的 `decision: block` 塞进去
-(和「hook 先输出 `{}`」的规矩打架,稳定性也没验证)。改为**最后一跳复用 Claude Code 的跨会话通道**:
-gtree 负责找人(账本里知道每个 worktree 上是哪个会话)、守门(批准、层数、预算)、记账和画到协作图上;
-投递本身交给 Claude Code,它的「扣住 → 用户批准」正好是我们要的批准流程。待验证:gtree(而非某个
-claude 会话)能不能作为发送方;对方会话不在跑时退回「新开会话」。
-
-**和「问」的分工不变**:
-
-| | 委派(跨会话消息,送给对方本人) | 问(会话分身) |
-|---|---|---|
-| 打扰对方 | 会,进它的队列 | 不会 |
-| 对方要在跑 | 要 | 不要(有过会话记录就行) |
-| 批准 | 要(对方用户放行) | 只读,自动放行 |
-
-**团队版能用上这套交互,但用不上这个通道**:
-- 跨会话消息只通到**同一个账号**的会话(本机 socket;跨机器也只到自己账号的 Remote Control / 云端会话),
-  同事是另一个账号、另一台机器,连不过去。
-- 跨人那一段要 gtree 自己的团队中转(见 todo「E · 团队版」:只同步元数据和消息,代码走各自的
-  git 远端、不经过我们的服务器);最后一跳在接收方本机,仍复用跨会话通道或 gtree 的 MCP 送进 claude。
-
-```
-同事的 gtree ──(团队中转:只传元数据 / 消息)──▶ 你的 gtree
-                                                  │ 本地投递(Claude Code 跨会话通道 / gtree MCP)
-                                                  ▼
-                                    你的 claude 会话 ── 先问你:批准 / 拒绝
-```
-
-- 协作图和账本照用,只是图上多出「同事的项目和 agent」;「问」(分身回答)在团队里同样适用。
-- **安全红线**:同事发来的东西,对你的 agent 来说就是外部输入,可以被用来塞指令(提示注入)。
-  来自别人的「委派」**一律要接收方本人批准**,由 gtree 强制,不能依赖「两边权限模式碰巧不同才扣住」;
-  批准前展示完整原文和来源。「问」虽然只读,回答会回到别人那里,也要能按项目关掉(别让分身把代码
-  细节答给不该知道的人)。
-
-## 未决
-
-- P3「委派」的投递改走 Claude Code 跨会话通道(见上面的备注):gtree 能否作为发送方、对方不在跑时怎么退回。
-- 分叉「正在被交互进程写入」的会话是否安全。
-- 依赖识别覆盖哪些生态先做(Rust / JS / Go?)。
-- 「意图」靠 agent 自己声明,需要配套的 prompt(`integrations/claude-code/` 里的指引)。
-- 非 Claude Code 的 agent(codex 等)以后各写适配。
+- Is forking a session that an interactive process is still writing to always safe?
+- Which ecosystems to cover next in dependency detection (Rust / JS today; Go and others later).
+- Declared "intent" depends on agents reporting it, which needs matching prompts (see
+  [integrations/claude-code/](../integrations/claude-code/)).

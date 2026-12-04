@@ -1,93 +1,103 @@
-# gtree × Claude Code 集成
+# gtree × Claude Code integration
 
-并行开多个 worktree 跑 AI 时,最难受的不是"它改了什么",而是**"它现在在干嘛、
-卡住没有"** —— 尤其是某个终端停在等你按 y 授权,而你正盯着另一个窗口。
+> 中文版: [README.zh-CN.md](README.zh-CN.md)
 
-这个集成让每个 worktree 上的 Claude Code 变成工作台卡片上的一行状态:
+When you run AI in several worktrees at once, the hard part isn't "what did it change" but **"what is it doing right now,
+is it stuck"** — especially when one terminal sits waiting for you to approve something while you're looking at another
+window.
 
-```
-● feat-login   [git-branch feat/login]  [Claude · 执行中 · 编辑 src/auth.rs]   3 处未提交
-○ feat-search  [git-branch feat/search] [Claude · 等待你 · 需要 Bash 授权]     干净
-○ hotfix       [git-branch hotfix/500]  [Claude · 空闲]                        1 处未提交
-```
+This integration turns every Claude Code session into live status in gtree: working (and on which file / command),
+waiting for you, or idle — on the sidebar row, the terminal tab and the Inbox.
 
-并且每轮结束自动记下这一轮:你的提问、它最后的回复、改了哪些文件(存成检查点,
-不动你的分支和暂存区)—— 在「时间线」tab 能直接看到"哪一轮把代码改坏了",一键恢复。
+At the end of every turn it also records the turn: your prompt, the agent's last reply and the files it changed (saved as
+a checkpoint that doesn't touch your branches or index). **AI changes** shows which turn broke something, and you can
+restore it.
 
-## 安装(推荐在 app 里)
+## Install (recommended: in the app)
 
-打开 gtree → 设置(⌘,)→ **Claude Code 集成** →「安装」。那里会写明为什么要装、会改动什么,
-装完能看到注册了哪些 hook、单条开关(关掉的会写明哪项功能失效,重装保持关闭)、换安装位置、
-看 MCP 有没有注册上。app 放在哪都行、挪了位置也不用重装:hook 和 MCP 调的是固定入口
-`~/.gtree/bin/gtree`,gtree 每次启动会把它指向自己。
-没装时工作台顶部有一条提示,点「去设置」直达。
+Open gtree → Settings (⌘,) → **Agents** → **Connect Claude Code**. It explains why and what will change; afterwards you
+can see which hooks are registered, turn individual hooks off (a disabled hook says which feature stops working, and stays
+off when you reinstall), change the install location, and check that MCP is registered. The app can live anywhere and be
+moved without reinstalling: hooks and MCP call the fixed entry point `~/.gtree/bin/gtree`, which gtree points at itself on
+every launch.
 
-命令行(脚本 / 高级用户)效果相同:
+From the command line (scripts / advanced users), same effect:
 
 ```bash
-gtree install-claude                 # 装到记录里的位置(默认 ~/.claude/gtree)
-gtree install-claude --dir <path>    # 换个位置装;旧位置的条目与脚本一并清掉
-gtree install-claude --no-mcp        # 不动 claude 的 MCP 配置
-gtree uninstall-claude               # 卸载
+gtree install-claude                 # install to the recorded location (default ~/.claude/gtree)
+gtree install-claude --dir <path>    # install somewhere else; entries and scripts at the old location are removed
+gtree install-claude --no-mcp        # leave Claude's MCP config alone
+gtree uninstall-claude               # uninstall
 ```
 
-它会:
+It will:
 
-1. 生成固定入口 `~/.gtree/bin/gtree`(转去执行当前的 gtree),在安装目录生成调用它的
-   `agent-hook.sh`、`session-context.sh` 和 `edit-guard.sh`;
-2. 把 8 条 hook 合并进 `~/.claude/settings.json`(先备份成 `settings.json.gtree.bak`;settings.json
-   不是合法 JSON 时拒绝改动);
-3. 在 SessionStart 挂上下文注入、注册 MCP 服务(看 / 问别的 agent);
-4. 删掉旧版本往 `~/.claude/CLAUDE.md` 追加的快照 prompt(`<!-- gtree-snapshot -->` 那段)——
-   每轮的记录现在由 Stop hook 自动做,不用 agent 再跑命令。
+1. create the fixed entry point `~/.gtree/bin/gtree` and, in the install directory, `agent-hook.sh`,
+   `session-context.sh` and `edit-guard.sh`, which call it;
+2. merge gtree's hook entries into `~/.claude/settings.json` (backed up first as `settings.json.gtree.bak`; if
+   settings.json isn't valid JSON, nothing is changed);
+3. register the `gtree` MCP server (user scope) so agents can see and ask other agents;
+4. remove the snapshot prompt that older versions appended to `~/.claude/CLAUDE.md` (the `<!-- gtree-snapshot -->`
+   block) — turns are now recorded by the Stop hook.
 
-装过的目录、关掉的 hook 记在 `~/.gtree/settings.json` 的 `claude_integration`。
-重启 Claude Code 会话即生效。手动安装见 [`settings.example.json`](./settings.example.json)。
+Installed locations and disabled hooks are stored under `claude_integration` in `~/.gtree/settings.json`. Restart Claude
+Code sessions for it to take effect. For a manual setup see [`settings.example.json`](./settings.example.json).
 
-## 注册了哪些事件,为什么
+## Registered hooks, and why
 
-| 事件 | matcher | 作用 |
-|---|---|---|
-| `SessionStart` | — | 会话上线,卡片出现 |
-| `UserPromptSubmit` | — | 进入「思考中」,记下这轮的 prompt |
-| `PreToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Task` | 进入「执行中」,显示在改哪个文件 / 跑什么命令;改文件的顺带记下「哪个会话改了哪个文件」 |
-| `PreToolUse`(`edit-guard.sh`)| `Edit\|Write\|MultiEdit\|NotebookEdit` | **改文件前的撞车提醒**:同一个 worktree 里另一个还活着的会话在「你上次改它之后」改过这个文件(30 分钟内),就用 `additionalContext` 提醒 agent 先重新读一遍、同一处先问用户分工。只提醒,不拦、不碰权限 |
-| `Notification` | — | 进入「**等待你**」并推系统通知 —— 授权、澄清、闲置提醒 |
-| `Stop` | — | 回到「空闲」,并在后台记下这一轮 + 打检查点 |
-| `SessionEnd` | — | 清除状态,卡片上不再挂着 |
+| Event | matcher | Script | Purpose |
+|---|---|---|---|
+| `SessionStart` | — | agent-hook | Session appears in gtree |
+| `SessionStart` | — | session-context | Injects a short briefing: who else is working, where the last session on this worktree stopped, reusable worktrees |
+| `UserPromptSubmit` | — | agent-hook | "Thinking"; records the prompt |
+| `UserPromptSubmit` | — | edit-guard | Delivers messages other sessions left while this one was idle |
+| `PreToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Task` | agent-hook | "Working", showing which file / command; records which session edits which file |
+| `PreToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit` | edit-guard | **Collision warning before editing**: if another live session in the same worktree changed this file since you last did (within 30 minutes), `additionalContext` tells the agent to re-read it and ask you how to split the work. Warns only — never blocks or touches permissions |
+| `PreToolUse` | `Bash` | edit-guard | When the agent runs `git worktree add` and the repo has idle worktrees, stops it once and lists them for reuse |
+| `PreToolUse` | `mcp__gtree__read_message` | edit-guard | Before a teammate's message is read, Claude Code asks you to confirm |
+| `PostToolUse` | `Bash` | edit-guard | Attributes files changed by shell commands (by mtime); delivers messages; recognizes errors caused by another session's half-finished file |
+| `Notification` | — | agent-hook | "**Waiting for you**" + notification — approvals, questions, idle reminders |
+| `Stop` | — | agent-hook | Back to idle; records the turn and takes a checkpoint in the background |
+| `Stop` | — | edit-guard | If someone is waiting for this session's reply, hold the stop once so it reads that first |
+| `StopFailure` | — | agent-hook | The turn ended on an API error (quota, network, sign-in): records why and when it resumes |
+| `SessionEnd` | — | agent-hook | Clears the state |
 
-`PreToolUse` 特意**不用 `*` 全匹配**:只关心会改文件、跑命令的工具。Read/Grep
-也回调一次纯属浪费 —— 工具密集的会话里这是每轮几十次 fork 的差别。
+`PreToolUse` deliberately **doesn't use `*`**: only tools that edit files or run commands matter. Calling back for
+Read/Grep too would be wasted — in tool-heavy sessions that's dozens of extra process spawns per turn.
 
-为什么只管**同一个 worktree**:同一个工作区里的两个会话共用一个目录、没有 git 隔离,改同一个文件会当场
-互相覆盖,连合并冲突都不会有;跨 worktree 的重叠到合并时 git 自然会说,告诉 agent 也做不了什么。
+Why collision warnings only cover **the same worktree**: two sessions in one worktree share a directory with no git
+isolation, so editing the same file silently overwrites each other without even a merge conflict. Overlaps across
+worktrees surface as conflicts at merge time.
 
-## 它不会打扰你的对话
+## It won't disrupt your conversation
 
-hook 脚本只有 5 行,遵守三条约束:
+The hook scripts follow three rules:
 
-1. **先 `printf '{}'` 再干活** —— 无论后面发生什么(gtree 没装、二进制被删、
-   磁盘满),Claude 拿到的都是合法响应;
-2. 全程 `|| true` + `exit 0`,`gtree agent-event` 本身也**永远返回 0**;
-3. 脚本只转发 payload,判断逻辑全在 gtree 里 —— 改逻辑重新编译即可,不用重装。
+1. **Always a valid response**: whatever happens (gtree not installed, binary deleted, crashed, hung, bad output), Claude
+   receives a valid pass-through response. gtree is called with a time limit, and its output is checked before being
+   passed on;
+2. exit code is always 0 and nothing goes to stderr; `gtree agent-event` / `edit-guard` / `session-context` return 0 on any
+   input;
+3. scripts only forward the payload — all logic lives in gtree, so changing logic means rebuilding, not reinstalling.
 
-单次开销约 8ms(一次进程启动 + 一次小 JSON 写盘)。
+A call costs about 8 ms (one process start + one small JSON write).
 
-**和别的工具共存**:安装 / 卸载只清理并重装自己的条目(判据是 command 指向装过的任一
-安装目录里的 gtree 脚本,按完整脚本路径认),不碰你或其他工具注册在同一份
-settings.json 里的 hook。重复安装不会叠加。
+**Coexisting with other tools**: install / uninstall only touch gtree's own entries (identified by the full path of a
+gtree script in any directory gtree was installed to). Hooks registered by you or other tools in the same settings.json
+are left alone. Installing again doesn't duplicate entries.
 
-## 数据存在哪
+## Where data lives
 
-- agent 状态:`<common_dir>/gtree/agent-<key>.json`,每个 worktree 一份,原子写。
-- 每一轮的记录:`~/.gtree/gtree.db` 的 `turns` 表;改动是仓库里的检查点
-  `refs/gtree/agent/<会话>`。30 天前结束的会话连同检查点一起清掉。
-- (旧版)工作区快照:`<common_dir>/gtree/snap-<key>.json`,已不再新增。
+- Agent state: `<common_dir>/gtree/agent-<key>.json`, written atomically.
+- Per-turn records: the `turns` table in `~/.gtree/gtree.db`; changes are checkpoints in the repo at
+  `refs/gtree/agent/<session>`. Sessions that ended more than 30 days ago are pruned with their checkpoints.
+- (Old versions) workspace snapshots: `<common_dir>/gtree/snap-<key>.json`, no longer written.
 
-都在本机,**不走网络、不开端口**;仓库里的部分随 `.git` 一起消失。GUI 侧在既有的 1.5s 轮询里顺路读回(先比目录 mtime 签名,没变
-不解析)。gtree 没开时事件照样落盘,开了就能看到。
+All local — **no network, no open ports**. The parts inside a repository disappear with its `.git`. Events are written
+even when gtree isn't running and show up once it is.
 
-## 卸载
+## Uninstall
 
-设置 → Claude Code 集成 →「卸载」,或 `gtree uninstall-claude`:删掉 gtree 的 hook 条目
-(包括换位置前留下的)、脚本(目录空了连目录删)和 MCP 注册,改 settings.json 前同样先备份。
+Settings → Agents → **Disconnect**, or `gtree uninstall-claude`: removes gtree's hook entries (including ones left at a
+previous location), scripts (and the directory if it ends up empty) and the MCP registration, backing up settings.json
+first.

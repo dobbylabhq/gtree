@@ -125,9 +125,9 @@ Git directly. See [docs/architecture.md](docs/architecture.md).
 | [docs/agent-network.md](docs/agent-network.md) | The cross-project agent network |
 | [docs/handoff.md](docs/handoff.md) | Handing a task from one agent to another |
 | [docs/mobile.md](docs/mobile.md) | Phone remote access |
+| [docs/comparison.md](docs/comparison.md) | How gtree compares with similar tools |
 
-Most design docs are written in Chinese. Some refer to internal files (release scripts, the task
-list) that are not part of this repository.
+Each doc has a more detailed Chinese version next to it (`*.zh-CN.md`).
 
 ## Contributing
 

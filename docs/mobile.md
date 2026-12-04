@@ -1,628 +1,440 @@
-# 手机端(远程控制)—— 架构与体验准则
+# Phone remote access
 
-> 目标:**最好用的手机远程 agent 控制 App**。人不在电脑前,也能在半分钟内处理完所有「在等你」的事,
-> 需要时像在电脑上一样直接操作终端。本文是手机端的唯一准绳:架构决定、体验标准、验收方式。
-> 改动这里的决定要写明理由,别在实现里悄悄偏离。
+> 中文版: [mobile.zh-CN.md](mobile.zh-CN.md) (more detailed).
 
-## 现状(2026-11-06 晚)
+Goal: when you are away from your computer you can clear everything that is "waiting for you" in under half a minute,
+and still operate the terminal exactly as you would at your desk. This page covers the architecture, the security model,
+the UX rules and how to build and test the phone side.
 
-- 手机网页:`mobile/prototype/`(nsh TSX;假数据演示 + 真连接两种模式;网页 + iOS 同一份代码)。
-- 桌面:`gtree-remote` + 隧道客户端 + 设置「远程访问」,在 worktree `.claude/worktrees/agent-a6379485782d282af`
-  (分支 `worktree-agent-a6379485782d282af`,WIP 提交 `4e44bce`,**未合进 main**);正式版 `~/Applications/gtree.app` 已用 `4e44bce` 打包。
-- 中继:`https://relay.dobbylab.com`(公开仓库 `dobbylabhq/gtree-relay`;`*.workers.dev` 在国内被拦,一律用自定义域名)。
-- **已知问题(用户实测)**:手机上滚 Claude Code 终端很卡;现在的「整屏同步」太耗中继额度 → 由第八节「终端时间线」取代。
-- **2026-11-11**:手机看 Claude Code 默认走「对话视图」(第十节),终端退到二级入口。
-- 终端技术验证:`mobile/spikes/terminal/`(canvas 方案,已不走,留作数据参考)。
+Where things live:
 
-## 〇、2026-12-03 改方向:做 iOS App(用户定)
-
-- **为什么**:用户每次都要拉出电脑扫码。根因是手机网页从「电脑 IP:端口」打开、配对钥匙按这个来源存,IP 一变 / Safari 清数据就丢
-  (`~/.gtree/remote-devices.json` 三周配了 4 次,都是局域网);固定 https 网址的网页又连不了局域网 http(混合内容)。
-- **定了的**:直接做 iOS App(nsh 打包,可行性已验证:局域网 `ws://` 直连、配对、对话视图、终端页都通;杀掉重开 / 覆盖重装身份都在);
-  配对一次永久记住;远程访问从「三选一」改成**可以同时开**,App 自动选路(直连并行试、中继晚 400ms、走中继时后台探直连、通了无缝切);
-  手机上能新开任务(B19 第 5 步);打开的交互和性能重做(先产品走查)。用 `gtree://pair?l=…` 让系统相机扫码直接打开 App 配对。
-- **分发**:TestFlight(付费开发者账号,团队 `5379S95LF7`;App ID 建议 `com.dobbylab.gtree`,建 App 记录前要用户点头)。
-- **推送**:做,放最后;桌面不能直接发 APNs(密钥能给所有用户推),要一个推送转发服务,内容端到端加密;动手前先算费用。
-- **测试中继**:直接用线上 `relay.dobbylab.com`(用户同意);线上是旧版,要部署新版时先问。
-- **阶段**:0 装上手机(`gtree://` 配对、`lifecycle()` 前后台重连、本地网络权限说明、去掉网页专用说法)→ 1 同时开多条路 + 自动选路
-  → 1b 手机新开任务 → 1c 交互与性能 → 2 原生外壳(钥匙串、Universal Link、mDNS)→ 3 推送 → 4 上架。spike 记录在分支
-  `worktree-agent-a5e82d76bf6489b31`(`7216fba`)。
-- **进度(2026-12-04,已合 main)**:
-  - 阶段 0 做完:电脑二维码默认是 App 链接 `gtree://pair?…`(相机扫了打开 App),旁边能切到「网页」给没装 App 的手机;复制的是网页链接
-    (App 里「粘贴连接地址」也认);App 用 nsh 的 `lifecycle()` 处理前后台,网页照旧听宿主的 visible / hidden,两边都走 `Remote.resume`
-    (离开 ≥ 20 秒换新通道,不到就 1.5 秒快速探活;确认通着之前回答按钮置灰);`NSLocalNetworkUsageDescription`(nsh 不支持 InfoPlist.strings,
-    三语写在一句里);bundle id `com.dobbylab.gtree`;App 里引导页的主按钮「扫电脑上的二维码」(展开怎么用系统相机扫)、「这个 App 太旧」的说法、
-    不提示「添加到主屏幕」(App 没有页面宿主,service worker 也不注册)。
-  - 阶段 1 做完:见第六节「几条路同时开」(多路线、电脑签名、合并握手、自动选路与无缝换路、每条路的连不上原因)。
-  - 当时没做:钥匙串、Universal Link、mDNS(阶段 2,见下面「阶段 2」);nsh 没有网络变化事件,「网络变化时探直连」先用回到前台 + 每 30 秒代替。
-- **1b 手机新开任务(2026-12-04,方案先过产品视角审阅;用户定:「等你」页头也放 ＋、几个 agent 都支持、默认能开可逐台关、选了有人在干活的线琥珀提醒照样能开)**:
-  - **入口**:「全部」页头灰底胶囊「＋ 新任务」(主入口);「等你」页头一个无底色的 ＋(卡片仍是主角);「都处理完了」里「看全部」旁边实心主色「新任务」。
-    电脑太旧(`/api/agents` 没有 `starters`)时三处都不显示。演示里的语音派活(`pages/Voice.tsx`)被它取代、删掉了。
-  - **面板**(`pages/NewTask.tsx`):先写那句话(自动聚焦、草稿存手机本地,关掉 / 出错 / 断线都不丢);「在哪做」「用哪个」已经替你选好,
-    最少「写一句话 → 开工」两下。默认选线(`newtask.ts` 的 `pickDefault`,有单测):上次从手机派活用的那条且现在空着 → 最近有动静的空闲线 →
-    最近项目的主目录;**故意避开正在干活的线**。选了有人在干活 / 在等你的线:琥珀「这里已经有一个在干活,两个可能改到同一批文件」,不拦。
-    电脑上只装了一个 agent 时不显示「用」那一行;默认用这台手机上次用的,其次 Claude Code。
-  - **选线页**(面板里推进去):搜索框(项目 / 名字 / 分支,每个词都要中)+「最近」最多 5 条 + 按项目分组(最近有动静的项目在前),
-    只展开选中那条所在的项目,其余收起只显示条数;虚拟列表。新建 worktree 第一版不做(选线页底部留了位置,没画)。
-  - **接口** `POST /api/task { path, agent, prompt, rid }` → `{ tab }`(`gtree-remote` 的 `api_task`,界面侧 `RootView::remote_start_task`):
-    `path` 必须正好是某个开着的项目的某条 worktree(不收项目里的任意子目录、不收 `..`);agent 要装了、能委派(和委派同一个口径);
-    手机就是人在点,**不弹卡片、不套委派的「同时 4 个」上限**;和电脑上「⌘T 带一句话新开」走同一个函数,Claude Code 新目录的「信任这个目录」替人答
-    (用户已经点了「在这里开工」)。`rid` 是手机生成的请求 id,同一个 rid 再来回同一个标签、不再开(超时后重点、断线重发)。
-    错误:403 `task_disabled`(电脑设置里关了这台手机)/ 404 `no_worktree` / 422 `no_agent` `bad_prompt` / 501 电脑太旧 / 503 `failed`。
-  - **权限**:设备表每台手机一个「能从这台手机新开任务」(`Device::no_task`,默认能;电脑「设置 › 远程控制」设备行里的开关)。
-  - **`/api/agents` 加的字段**:`starters: [{id, name}]`(电脑上装了、能开的 agent)、每条线 `main` / `active_at`(这条线 agent 最后一次动静);
-    AI 临时 worktree(`.claude/worktrees/agent-*`)不再列给手机。
-  - **开工之后**:电脑回了标签就收起面板、直接进对话页(Claude Code)或终端页(别的 agent),不等 agent 起来。手机先放一个占位条目
-    (`new:<标签>`,「全部」里显示为在干活),电脑报来同一个标签的会话后就让给它(`agentById` 按标签找,已打开的页面不用换)。
-    电脑那头:刚开的 Claude Code 标签(60 秒内)还没有会话记录时,对话接口先回 `{t:"starting"}` 挂着、每拍再找,记录一出来自动接上
-    (以前直接回 `none`);手机上显示「Claude Code 正在启动…」,30 秒还没起来给「还没起来,去终端看看」。
-- **1c 交互与性能(2026-12-04,方案先过产品视角审阅)**:
-  - **打开就有内容**(`remote/snapshot.ts`):电脑推来的 `/api/agents` 精简后存在手机 Storage(键 `gtree.snap.<电脑标记>`,标记同终端缓存
-    `cacheScopeOf`;整份 ≤ 20 万字,放不下先丢没有 agent 的线;1.5 秒合并写一次、切后台立刻写)。打开时先画它(`source.cachedAt`,`agentsLoaded` 仍是 false,
-    推送直达照旧等真数据),页头「3 小时前的样子 · 正在接上 …」(20 秒没接上改「没接上 … · 显示的是…的样子」),卡片上「等了 N 分钟」先藏起来
-    (按现在算会写成 180 分钟还标红),回答按钮灰着、点了提示「还没接上电脑,接上就能答」。接上后走同一个 `mapAgents`,内容没变的卡片是同一个对象、不闪。
-    超过 7 天不用,超过 24 小时的「等你」不画(只留列表);缓存里没有在等的时不说「都处理完了」(那是一句承诺)。被拒 / 等确认 / 连接码作废 / 断开时删这台的,
-    换电脑时只留当前这台的。**没做**:手指正按着的卡片在新数据里消失时等松手再走(现在直接淡出);「全部」页头没写「这是旧状态」(顶上有「正在连接」细提示)。
-  - **「都处理完了」**:有在干活的 agent 时上面一段紧凑说明 + 两个按钮(放列表上面,位置不随列表长短飘),下面「在干活 · N」最多 3 行 +「还有 N 个在干活 ›」
-    (点了去「全部」,不原地展开:展开就和「全部」重复了);没有在干活的照旧居中。App 里那句说明不提推送(阶段 3 才做)。
-  - **回答送到没有**:撤回期过后同一个位置「正在送…」(电脑 300ms 还没回话才出,网快时不闪)→「已送到 · 名字」(灰底 = 撤不回了;不用绿,绿只给 git),
-    1.6 秒后收起;连着答下一张时直接让位给新的撤回条;没送到 toast 点名「没送到 xx,卡片放回来了」。终端页的面板同样浮一个。
-  - **入口统一走对话页**(`pages/open.ts`):Claude Code(电脑给的 `agent` 为空或 `claude`)一律先进对话页,别的 agent 进终端;「去终端里回答」例外。
-  - **终端页**:历史区顶上常驻的「备用屏」说明去掉,只在不收滚轮的全屏程序里往上翻、翻不到时提示一次(Claude Code 的全屏收滚轮,自己翻页,碰不到)。
-    toast / 顶部细提示最多两行。
-  - **首屏体积**:nsh 的网页包支持 `import()` 拆包(`chunks.rs`,`nsh package --target web` 自动拆),终端页改成按需加载(`pages/lazy.tsx`):
-    网页版首屏 app.js 1.73MB → 0.34MB(gzip 880KB → 113KB),终端页单独 1.39MB(gzip 771KB),进对话页 / 卡片只能去终端答时在后台先取。App 原生包没区别。
-  - **打开速度**(`scripts/e2e/convo.sh` 起调试版 + 假 claude,无头 Chrome 390×844,同一个 profile 先连一次再重开 5 次取中位数,
-    从开始加载到「全部」列表出现;`Network.emulateNetworkConditions` 给每个请求加延迟,页面文件也跟着慢,所以「页头出来」本身也变慢):
-    | 加的延迟 | 改前:页头 → 有列表 | 改后:页头 → 有列表 |
-    |---|---|---|
-    | 0(本机局域网) | 110 → 143ms | 111 → 138ms |
-    | 150ms | 258 → 411ms | 272 → 296ms |
-    | 400ms(像经中继) | 516 → 913ms | 512 → 535ms |
-    即「页头出来之后还要等多久才有内容」从 33 / 153 / 397ms 变成 27 / 24 / 23ms(只差读本地缓存和画),和网络无关。App 里页面文件在本地,
-    页头会更早;真机、经真中继的数还没量。**测的坑**:每次新开 Chrome profile 都算一台新手机,同一个调试实例 10 分钟里配了三四台就被
-    「新手机太多」挡住(页面停在「电脑那边请求太多」),量之前重起实例、少开 profile。
-- **阶段 2 原生外壳(2026-12-04,钥匙串 / 局域网发现做完,Universal Link 只做了准备)**:
-  - **App 自带 Rust 模块**:`nsh.json` 的 `"rust": "native"`,crate 在 `mobile/prototype/native`(`gtree/native` 导出 `Keychain`、`Bonjour`)。
-    网页版也链它(编成 wasm),`available()` 是 false,TS 自动退回原来的做法 —— 网页版行为不变。nsh 源码从哪来、iOS 要 stable 工具链,
-    见 architecture.md「手机 App 的原生外壳」和 CLAUDE.md 对应的坑;打包:`scripts/build-mobile-web.sh`(照旧)、`scripts/build-mobile-ios.sh`(模拟器)。
-  - **钥匙串**:连接配置(`gtree.remote`:连接码、路线、电脑指纹、上一台电脑)、升级前的老设备 id(`gtree.device`)、设备签名钥匙的种子
-    (`gtree.device.seed`)在 App 里存钥匙串:`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`(开机解锁过一次后台也能读;只属于这台手机,
-    换手机 / 备份恢复到别的手机都不跟过去)、不进 iCloud 钥匙串;App 删了重装还在(iOS 不随 App 删钥匙串条目),不用重新扫码。
-    **老用户升级**:第一次打开把 Storage(App 数据目录里的明文 `storage.json`)里这三条搬进钥匙串 —— 写进去、读回核对、一样才从 Storage 删;
-    哪步失败都不删,下次再搬。之后读钥匙串优先,钥匙串这会儿读不了(出错,不是「没有」)用 Storage 里的;写不进钥匙串退回 Storage。
-    规则是纯函数 `remote/secure.ts`(`node remote/secure.test.mjs`),接线 `remote/secret.ts`。终端缓存、首屏快照不是凭据,照旧 Storage。
-    **没做**:网页版的种子 / 连接码照旧在 localStorage(浏览器里没有更好的地方;WebCrypto 不可导出密钥优先这条早就有);删 App 时**不会**清钥匙串
-    (这是想要的:重装不用重新配对),要彻底忘掉这台电脑用设置里的「断开这台电脑」(钥匙串和 Storage 两边都删)。
-  - **局域网自动发现(mDNS / Bonjour)**:
-    - 电脑:开着「局域网」这条路时在局域网 IP 所在的网卡上注册 `_gtree._tcp`(`gtree-remote/src/mdns.rs` → `crates/gtree-dnssd`,
-      系统自带 dns_sd,不要额外权限);**实例名 = `HMAC-SHA256(连接码, "gtree-mdns v1")` 前 8 字节十六进制,TXT 只有 `v=1`** —— 不放电脑名、
-      不放连接码,只有配过对的手机认得出;换连接码标记跟着变;局域网这条路 / 远程访问关掉、换连接码、换地址(服务重起)时注销 / 重注册。
-      注册在后台线程里做,界面线程不等。`GTREE_MDNS=0` 不广播,`GTREE_MDNS_LOCAL=1` 只在本机可见(测试用)。
-    - 手机(App):`Bonjour.browse`(dns_sd 的浏览 + 解析 + 取地址,**不用**要 `com.apple.developer.networking.multicast` 授权的原始多播;
-      `NSBonjourServices: ["_gtree._tcp"]` + 原有的本地网络说明),只解析名字对得上的,找到就提前回来、最多 3 秒。
-      什么时候找(`client.ts` 的 `discover`,按原因节流):断线后**重连失败一轮**(15 秒最多一次)、**回到前台**且没直连(10 秒)、**走着中继**
-      (每 2 分钟,跟着探直连那拍)。找到的只认私有 IPv4、最多 4 条(`mdns.ts::routesFromFound`),并进「这一轮会试的路」(`E2EChannel.addFound`,不存);
-      没连上就马上再试一轮,走着中继就探一次直连。连上后电脑在 state 里给的路线(含新的局域网地址)照旧存下,发现的线索清掉。
-      握手、电脑签名、设备签名照旧 —— 发现出来的地址只是线索。网页版没有这个能力,自动跳过。
-    - **安全(新的网络暴露面,按「对外服务主动过安全」过了一遍)**:
-      - 局域网里的人能看到:「这台机器开着 gtree 的远程访问」(服务类型)、端口(本来就在听,扫端口也看得到)、16 位十六进制标记、SRV 指向的
-        `<主机名>.local`(macOS 本来就在应答,不是新泄露;主机名里常带人名,这一点和 AirDrop / 文件共享一样)。看不到电脑名(实例名不是它)、连接码、
-        任何能连上的凭据。
-      - 追踪:标记在换连接码之前不变,同一台电脑换个网络(公司 / 咖啡店)广播的是同一个标记,在场的人能认出「又是这台」—— 但主机名本身就是更强的
-        长期标识,标记没让情况变坏;要更彻底得按时间轮换标记(两边都按日期算、手机试今天和昨天),这次没做。重新生成连接码 = 标记跟着换。
-      - 冒充:局域网里的人能用同一个标记广播自己的地址,手机会去试 —— 但握手要连接码(HMAC 确认对不上就断)、还要电脑签名(钉住的指纹),
-        所以只会是「一条试不通的路」,别的路照常;最多并进 4 条、只认私有 IPv4(不会被一条广播引去连公网机器)、浏览有节流,刷大量假服务也只是让
-        手机多试几条连不上的地址。手机连过去暴露的只有握手第一帧(临时公钥 + 承诺),没有秘密。
-      - 手机不广播任何东西,只浏览,而且只在连不上 / 回前台 / 走中继时浏览几秒。
-    - 测试:标记两边对拍 `remote/mdns-vectors.json`(`GTREE_MDNS_VECTORS_OUT=<路径> cargo test -p gtree-remote mdns::tests::固定向量` 重新生成,
-      Rust 测试也核对仓库里那份);`node remote/mdns.test.mjs`(标记、筛选、节流、通道并进);`route-race.test.mjs` 里「老地址不通 → 发现新地址 →
-      换过去 / 冒充的那条握手不过」;`cargo test -p gtree-dnssd`(本机注册再浏览回来、注销后浏览不到,只在本机可见)。
-  - **Universal Link(只做准备,还没启用)**:
-    - **nsh 现在接不到**:nsh 的 iOS `SceneDelegate` 只处理 `scene:openURLContexts:` 和启动时的 `URLContexts`(自定义 scheme),没有
-      `scene:continueUserActivity:`,启动时也不读 `connectionOptions.userActivities` —— Universal Link 打开 App 时 TSX 什么都收不到。
-      **要 nsh 补**:两处都取 `NSUserActivityTypeBrowsingWeb` 的 `webpageURL`(完整地址,含 `#` 后面)交给 App,最省事是走现有的
-      `UrlScheme.on("open")`(或者另开一个事件);`nsh.json` 的 `ios.entitlements` 已经支持(`com.apple.developer.associated-domains` 要描述文件授权)。
-      App 自带的 Rust 模块里拿不到 nsh 的 `SceneDelegate`(冷启动时的 `userActivities` 只在 `willConnectToSession` 那一刻给),所以不在 App 侧硬接。
-    - **App 侧已经接好**:`link.ts` 认 `https://<网站>/pair#k=<连接码>&v=2&h=<指纹>&lan=…&ts=…&relay=…`(参数和 `gtree://pair` 一样,
-      **都在 `#` 后面**;网站本身不算一条路线;连接码在 `?` 里的不认),和 `gtree://pair` 走同一条 `connectFromLink`(换电脑照样先确认)。nsh 补上之后
-      只要 `UrlScheme.on("open")` 能收到这个地址就通了。
-    - **放在哪**:`gtree.dobbylab.com`(产品官网,`website/` 发到 GitHub Pages),配对链接路径 `/pair`。
-      文件:`https://gtree.dobbylab.com/.well-known/apple-app-site-association`(没有扩展名;https、证书有效、**不能重定向**;GitHub Pages 要带 `.nojekyll`
-      才发 `.` 开头的目录,发布脚本已经带了;内容类型给 `application/json` 最稳):
-      ```json
-      {
-        "applinks": {
-          "details": [
-            {
-              "appIDs": ["5379S95LF7.com.dobbylab.gtree"],
-              "components": [
-                { "/": "/pair", "comment": "配对链接:连接码和路线都在 # 后面,服务器看不到" },
-                { "/": "/pair/" }
-              ]
-            }
-          ]
-        }
-      }
-      ```
-      只匹配 `/pair`(官网其余页面照常在 Safari 里打开)。App 这边:`nsh.json` 加
-      `"ios": { "entitlements": { "com.apple.developer.associated-domains": ["applinks:gtree.dobbylab.com"] } }`,App ID 开 Associated Domains、重新生成描述文件。
-      没装 App 的人打开 `/pair` 时看到的说明页(网站上要做):纯静态、不加统计和第三方脚本、`Referrer-Policy: no-referrer`;在浏览器里读 `#` 后面的参数,
-      有 `relay=` 的给「用网页打开」(跳到 `https://<中继>/?r=<由连接码算的路由令牌>#k=…&v=2…`,`#` 后面的不发给任何服务器),只有局域网的说
-      「在电脑设置里把二维码切到『网页』再扫」,再放 App 的下载入口。
-    - **fragment 能不能带上**:Apple 的 AASA `components` 本身就有匹配 `#` 的键,系统交给 App 的 `webpageURL` 是完整地址,所以连接码放 `#` 后面可行,
-      而且**整条链接从不经过 gtree.dobbylab.com 的服务器**:装了 App 时系统直接交给 App(系统只按路径匹配 Apple CDN 上缓存的 AASA),没装时浏览器打开
-      `/pair`,`#` 后面的不随请求发出。**还没在真机上验过**(要 nsh 补接收 + Apple 后台配好)。万一真机上 `#` 丢了,替代方案:二维码继续用
-      `gtree://pair?…`(自定义 scheme 不经任何服务器,现在就是这样),Universal Link 只用来「打开 App 到扫码页」,**不带连接码**;
-      绝不把连接码挪进路径或 `?`(会进 GitHub / Cloudflare 的访问日志,也会被浏览器历史、`Referer` 带出去)。
-    - **启用前要做的(要用户点头,这次都没碰)**:①Apple 后台给 `com.dobbylab.gtree` 开 Associated Domains、重新生成描述文件;②官网加 AASA 和 `/pair` 说明页;
-      ③nsh 补接收;④电脑设置里二维码的「App 链接」换成 `https://gtree.dobbylab.com/pair#…`(没装 App 的手机也能落到说明页,装了的直接打开 App)。
-  - **模拟器实测(2026-12-04,iOS 18.4 模拟器 iPhone 16 Pro,自建的临时设备,测完删了)**:
-    - 打包:`NSH=<nsh>/target/debug/nsh scripts/build-mobile-ios.sh <目录>`,再 `xcrun simctl install / launch`;`launch --stdout=<文件>` 看 `console.log`
-      (别放 /tmp 下,模拟器会映射进设备自己的 tmp)。电脑端用 `scripts/e2e/convo.sh` 那套临时 HOME 起调试版(`GTREE_REMOTE_ROUTES=lan`)。
-    - **钥匙串**:nsh 的模拟器包不带 entitlement 时 SecItemAdd 失败 → 按设计退回 Storage(日志 `gtree.remote=failed`,明文留着、照常连得上);
-      `build-mobile-ios.sh` 把 application-identifier / keychain-access-groups 链进 `__TEXT,__entitlements` 之后:覆盖安装 → 日志
-      `[secrets] keychain: gtree.remote=moved, gtree.device.seed=moved`,`storage.json` 里只剩快照 / 终端缓存;再开照常连上;**删 App 重装后不用重新配对**
-      (电脑那边始终只有一次「允许」)。
-    - **局域网发现**:手机存的局域网地址改成一个不存在的 IP,电脑在真实 IP 上广播 —— App 连不上一轮后日志 `[mdns] browse: 1 found, 1 usable`,
-      自己连上「Connected to …」,存下的路线换成电脑 state 给的真实地址。`dns-sd -B _gtree._tcp` 看得到实例名只是 16 位十六进制标记;关服务后消失。
-      `GTREE_MDNS_LOCAL=1`(只在本机)注册的 SRV 指向 `localhost.`,解析出 127.0.0.1,App 按规矩不要(只认私有 IPv4),所以端到端要用真实广播测。
-    - 网页版(`build-mobile-web.sh` 打的包 + 无头 Chrome)照常配对、连上、列出 agent。
-    - **没测**:真机(本地网络权限弹窗、`policy_denied`)、iOS 设备签名下的钥匙串(描述文件给 application-identifier,应与上面链进去的一致)。
-
-## 一、产品定位(和别家的区别)
-
-别家手机端是「把终端一个个搬到手机上」。gtree 手机端是**整个 agent 团队的调度台**,用的是只有 gtree 有的东西:
-
-- agent 之间的关系(账本、看 / 问 / 托、撞车检测)→ 能推「A 和 B 在改同一个文件」并一键「让 B 先等等」;
-- 精确状态(hook、会话记录)→「等你」卡片直接写清要做什么、给出按钮,不用进终端读;
-- 但**终端始终能完整操作**,调度台是加法,不是替代。
-
-## 二、架构决定
-
-**第一原则:中继越少用越好(2026-11-06 用户定)**。跨中继每个来回都慢(国内 200–500ms)、都耗用户自己 CF 账号的额度
-(按「房间收到的消息」和「房间醒着的时长」计),用户不认可「流量很快用完」。所以:能直连就直连;能在手机本地做的不跑来回;
-只发变化、按需发、合批发(消息少而大)。具体协议见第八节。
-
-| 决定 | 内容 | 理由 |
-|---|---|---|
-| 会话只有一个 | 手机接的就是桌面 gtree 开着的那个 PTY,绝不另开进程 | 桌面是唯一事实来源 |
-| 尺寸 | **默认是电脑的**:手机按宽度缩放看电脑尺寸的画面;手机上点「用手机尺寸」才接管,电脑上点 / 按键即收回(见第八节「终端尺寸归谁」) | 一个 PTY 只能一个尺寸;手机看一眼不该把电脑上的终端缩成一小块(用户报过) |
-| 手机 App 框架 | nsh(TSX 写界面),一份代码出 iOS / Android / 网页 | 原生控件与手感;Rust 核心;可签名热更新界面 |
-| 终端(2026-11-06 晚改) | **「终端时间线」**:界面和电脑上的 Claude Code 一样(同字体、同颜色、同排版),一条连续可滚的终端 ——
-底部**实时区** = 此刻的屏幕(可交互,沿用 xterm.js 组件);上方**历史区** = 手机**原生虚拟列表**按终端样式画行,**按块拉取、按指纹永久缓存**。见第八节 | 原生滚动立刻响应;只有实时区需要推送;翻历史几乎不耗中继 |
-| 终端模拟在哪 | 桌面的 alacritty 是唯一终端状态;桌面把它切成「定稿的行(进块)」+「实时区(推变化)」发给手机 | 桌面算一次,手机只画 |
-| WebRTC 打洞 | **暂不做**,传输层留成可替换接口。先做时间线协议 + 局域网 / Tailscale 直连优先;上线后实测中继的延迟和「醒着时长」再决定 | 新协议下中继用量已降到约 1/10;WebRTC(信令、ICE、DTLS 与连接码绑定)复杂度高 |
-| 快捷键条 | 放在终端网页里,按下时 `preventDefault`,不抢焦点、不收键盘 | nsh 自带按钮在网页上会抢焦点 |
-| 连接 | 桌面主动 WSS 连中继;协议沿用 alma-relay 的通用隧道(HTTP / SSE / WS,按 `sha256(路由令牌)` 转发);同时支持局域网 / Tailscale 直连 | 不用端口转发;协议成熟 |
-| 中继部署 | Cloudflare Workers 免费计划(Durable Object + WebSocket 休眠),超额只报错不扣费;团队版可自部署 Docker | 见「云服务先算费用」 |
-| 远程访问方式(2026-11-06 定;2026-11-07 改为三选一;**2026-12 改回可以同时开**) | 设置「远程访问」里 **局域网**、**Tailscale**(自动认本机 Tailscale 地址;只读网卡上已有的地址,**绝不执行 Tailscale.app 里的程序、不替用户打开 / 连接 Tailscale**,2026-11-07 用户定)、**中继**(填地址 + 密钥,任何兼容 alma-relay 协议的中继都行)各一个开关,**几种可以同时开**。二维码 / 链接 v2 带上所有开着的路线和电脑指纹;手机自己选路(直连一起试、中继晚 400ms、走中继时后台探直连),见第六节「几条路同时开」。老偏好迁移:三选一时选了哪种就开哪种,更老的三个开关开了几个就开几个 | 公司网络常有客户端隔离(实测手机连不上同一 Wi-Fi 的电脑);App 配对一次永久记住,哪条通走哪条,用户不用再选 |
-| 中继给谁部署 | **每个用户用自己的 Cloudflare 账号部署**(公开仓库 `dobbylabhq/gtree-relay` + 一键部署按钮);作者自己也走同一流程。团队版共用一个、按人发令牌 | 一个免费账号的额度只够约 20 人;自己部署人人免费、流量只过自己的服务器 |
-| 加密 | 端到端:ECDH 握手 + AES-256-GCM,连接码参与推导;中继只见密文 | 远程拿到的是 shell,必须 |
-| 网页版从哪来 | 固定放在我们自己的静态站,连接码放 URL `#` 后;**不经中继下发页面** | 中继下发 JS 就能篡改,端到端形同虚设 |
-| 推送 | 网页版 Web Push(VAPID,桌面直接发);App 走 APNs / FCM(宿主原生代码拿 token) | 网页推送不需要开发者密钥 |
-| 图片 | 桌面先按手机屏幕尺寸缩好再发,放大超过屏幕分辨率才取原图;手机端缓存 | 经中继传,首屏速度决定体验 |
-| 只控制 gtree 开的终端 | 外部终端里的会话只显示状态 | PTY 不在 gtree 手里;界面上要说明白 |
-| 界面语言(2026-11-11) | en / ja / zh 三语。文字在 `mobile/prototype/i18n/<区域>.ts`:每区一个接口 + 三个 const,`t().<区域>.<字段>`(JSX 里调用才跟着切换);零星的演示数据用 `tr({en,ja,zh})`。语言 = 设置里选的 > 手机系统语言 > 电脑 hello 的 `lang` > 英文;设置里有「语言」一节(跟随手机 / English / 日本語 / 中文)。走查截图用 `PHONE_LANG=ja-JP node scripts/e2e/phone.mjs …`(改的是手机系统语言);地址里的 `&lang=ja` 只换界面文字、不存,演示数据是加载时按系统语言算好的,不跟着变。终端页(iframe)取 `i18n/term.ts`,语言由外层发 `{t:"lang"}` 消息 | 不用 nsh 的 `nsh/i18n`(yml + 字符串键):漏翻只会悄悄回退英文,终端 iframe 也用不上;和电脑端「漏一种编译不过」一致 |
-
-安全底线:每台手机单独配对、能在桌面单独踢掉;重新生成连接码使全部失效;有手机连着时桌面明显标出;
-可选「只允许接已开的终端,不能新开 shell」。
-
-## 三、体验标准(设计把关,逐条验收)
-
-**总原则**
-1. **打开就是要处理的事**:首页是「等你」,不是菜单。处理完有明确的「都处理完了」。
-2. **一次处理一件,一下点完**:主要操作在拇指区(屏幕下半部),按钮大、文字是结果(「允许」不是「确定」)。
-3. **危险操作必须明确点**:滑动只用于「稍后 / 跳过」,允许 / 拒绝必须点按钮。
-4. **不出现实现词**:hook、PTY、jsonl、worktree 内部名之外的术语一律换成用户的话。
-5. **颜色只有四种意思**(同桌面 tokens):红 = 需要你、琥珀 = 有风险、深青 = AI 在干活、绿 = git 新增;其余灰;不用紫 / 靛蓝;一行最多一个带底色的东西。
-
-**手感**
-6. **任何点按都有即时反馈**(按下态、App 里轻震);任何等待都有进度,不让人怀疑点没点上。
-7. **动画跟手、可打断**:展开收起用阻尼 / 弹簧,随时反向不跳变;拖动跟手指,松手按速度决定去向。系统「减少动态效果」时改淡入淡出。
-8. **长度不定的块有上限**,超出滚动或默认折起。
-9. **断线不吓人**:切后台回来自动重连、补一屏画面,顶部一条细提示,不弹框。
-10. **深浅色、横竖屏、大字号都要看过**。横屏(高 < 520)时「等你」卡片左右排(内容左、回答右),终端的授权面板先收成一行 ——
-    回答区固定在底部会把命令挤没,只剩「允许」(2026-11-07 走查发现的盲批)。
-
-**终端**
-11. 竖屏能用、横屏更宽;快捷键条常驻键盘上方(Esc Tab ⇧Tab 方向键 Ctrl ^C ↩),授权时临时出现编号选项。
-    ⇧Tab 键下面写着小字「模式」(2026-11-07 用户要「手机上切到自动模式」):发的就是电脑上 shift+tab 的那串 `ESC [ Z`,
-    Claude Code 里在 默认 / 自动接受编辑 / 计划 / 自动 之间轮换,当前模式看终端底部那行;不另造切模式的逻辑。
-12. 长按能选中复制(xterm 不行就用「选择文本」面板兜底,走系统原生选中)。
-13. 中文输入法组字期间不发,候选框位置正常;语音输入直接可用。
-14. 拖动翻历史;路径可点(文件 → 预览 / diff,图片 → 看图器)。
-
-**防误操作**(产品评审 2026-11-06 定为必须)
-16. **按风险分级**:删除、push、装依赖、改 CI 这类整张卡标琥珀,写一句人话(「会删掉 target 目录」);这类**不给**「以后这类都允许」,
-    允许要长按确认(App 上再加 Face ID)。「以后这类都允许」写清范围(「`cargo build` 以后不用问」),绝不按命令前缀放行。
-17. **新卡出现后 0.5 秒内按钮不响应**(先淡入),防连点把下一张也批了;点了「允许」先显示约 2 秒「已允许 · 撤回」再真正发出。
-18. **同一种授权在哪都同一排法**:「允许」整宽在最下,「拒绝 / 以后这类都允许」在它上面一行(等你卡片、终端面板、以后的通知都照此)。
-    「以后这类都允许」按钮里只写名字,放行范围用一行小字写在这排按钮**下面、按钮外**,右对齐贴着它(「范围:`cargo build` 以后不用问」);
-    范围不截断,真连时 Claude Code 的原文太长才折行(2026-11-07 用户定:原来放在半宽按钮里折成 3 行,按钮比「拒绝」高一截)。
-    **断开 / 忘掉这类回不去的操作要二次确认**:点了先在原处展开一段说明(后果 + 不会丢什么),「取消」次要、「断开」用危险样式(danger 底色),
-    不弹框、不进新页(设置里的「断开这台电脑」,2026-11-07 用户定)。
-19. **终端 ^C**:agent 在干活时要长按或确认,按钮琥珀描边;Ctrl 生效时高亮并提示「下一个键会带 Ctrl」;↩ 和 ^C 固定在快捷键条最右。
-20. 点通知直接打开**那一张**卡,不是卡片堆的第一张。
-
-**用词**(替换表):看懂 / 原样 → 精简 / 完整;这条线 → 它;总是允许 → 以后这类都允许;稍后再说 → 先放一放;撞车 → 「在改同一个文件」;
-每做完一轮 → 每次做完一件事;`@@ …` → 「第 40 行附近」;和这条线的起点比 → 和它开工前比。
-
-**看图**(对标 iOS 相册 / Telegram / X / 微信)
-15. 从点击处放大展开、下拉跟手缩回原位;捏合缩放、双击放大到点击处;多张左右翻、带序号和缩略条;
-    单击显隐信息栏(要等双击判定);长按 / 分享:存相册、分享、复制、在电脑上打开;长截图按宽铺满上下滚;
-    透明图棋盘格;改动页的图片有「滑杆 / 叠加 / 并排」改前改后对比。
-
-## 四、怎么验收(每个功能都过这四关)
-
-1. **产品视角审稿**:界面方案先交给产品视角的子 agent 过一遍(心智负担、用词、步骤数)。
-2. **架构审查**:符合上面的架构决定;组件边界清楚(终端、看图器都是独立组件,换实现不动页面)。
-3. **实测**:网页包用无头 Chrome 按 iPhone 尺寸(390×844 / 375×667 / 430×932、3 倍屏、触摸、深浅色、横屏)跑通并截图;
-   要真连才看得到的屏用走查预览参数 `?demo=1&screen=<名字>`(引导 / 配对 / 换电脑 / `remote:<路>` / `reconnect:<原因>` / `long` / `empty` / `stale`(打开时先画的缓存),
-   见 `remote/boot.ts` 的 `previewScreen`,只在演示里、不连电脑)。2026-11 的走查清单与没修的项见 [design/mobile-review-2026-11.md](design/mobile-review-2026-11.md);
-   iOS 至少模拟器跑一次,手势 / 键盘 / 性能这类要真机确认后才算完成。不抢用户焦点、少起窗口。
-4. **对照第三节逐条打勾**,不达标的写进下面的问题清单,不默默放过。
-
-## 五、已知问题 / 待办
-
-**B13 剩下没做的(2026-11-07 用户定:先用起来,这些排在后面做)**
-1. 端到端加密正式启用:所有连接只走加密通道(局域网 / Tailscale / 中继都是),不再接受明文接口;手机网页改由 `m.dobbylab.com` 提供、不经中继下发(部署前问用户)。
-2. ~~授权选项从终端画面读~~ 已做(2026-11-07,见第六节「授权选项从终端画面读」)。
-3. ~~「等你」卡片里接委派批准~~ 已做(2026-11-07,见第六节「委派卡片」)。剩真机上点一遍。
-4. 安全审查(另派 agent):CSP / 依赖锁定 / 手写 HTTP 服务的异常输入 / 设备配对与限流。
-5. ~~推送:Web Push(电脑直接发,不经中继),锁屏能收到「在等你」,点通知直达那张卡。~~ 已做(2026-11-07,见下面「推送」),剩真机验收。
-6. ~~大文件分块、终端帧优先;握手交换协议版本~~ 已做(2026-11-07,见第六节「通道里的优先级和协议版本」)。
-7. ~~二维码带多个地址~~ 做过又去掉了(2026-11-07 用户改为三选一,见第六节「只走选中的那一种」)。
-8. 终端时间线的界面补齐:按「你的每次提问」跳转、历史区里的路径可点、断线重连后保持滚动位置;同一拍内「clear + 一模一样的输出」漏收(要截 `ESC[3J`)。
-9. 真机 / 模拟器验收:装 nsh,在 iPhone 上跑一遍(手感、键盘、输入法);目前只在网页版测过。
-10. ~~nsh 问题复现清单~~ 已整理(2026-11-07,`mobile/nsh-issues.md`;还没在 nsh main 上逐条实跑复测)。
-11. App 上架阶段:原生扫码配对、Face ID、APNs、灵动岛。
-
-**nsh(给框架提)**
-- 必须修:网页端长等宽文本折行和布局不一致(多出的行压到下一行);网页端可按元素点按时抢输入焦点、无法关闭。
-- 建议:`Scroll` 加滚到底 / 内容尺寸变化回调;`nsh-platform-web` 不强制开 `math`(构建要 LLVM clang);
-  网页可注册宿主组件;部分 Tailwind 写法不认(`text-x/70`、`flex-shrink`、`aspect-[..]`);`numberOfLines` 文档过时。
-- iOS 实测(2026-11-06):`WebView` 聚焦输入时 WKWebView 自带的「^ v Done」条去不掉(要能关 `inputAccessoryView`),
-  多占 44pt、把快捷键条和键盘隔开;`WebView` 加载前没有背景色(深色下白闪);返回页面时恢复第一响应者,键盘自己弹出。
-- 没有的能力,要宿主原生代码补:远程推送、灵动岛 / 实时活动(需自建 Xcode 工程嵌入 `NshAppView`)。
-
-**gtree 侧(未开始)**
-- 桌面本地 API(只听 127.0.0.1;不引入 tokio)+ 隧道客户端 + 端到端加密。
-- 终端字节流转发、按操作者改尺寸、「手机在操作」标识。
-- 图片缩略图接口。
-- 配对界面(扫码)与设备管理。
-
-## 六、阶段 2:局域网真连(接口约定,桌面与手机两边都照这个写)
-
-> 2026-11-06 定:nsh 的问题只要不阻塞就不等,先把手机端真连起来。
-
-**放在哪**:桌面端新 crate `crates/gtree-remote`(只懂 HTTP/WS 与协议,不懂 GPUI),gtree-ui 里一个薄适配层把
-agent 状态、终端、diff 喂给它。终端 PTY 在界面进程里,所以服务只能跑在界面进程中。不引入 tokio:`tiny_http` + `tungstenite`
-各开线程,和界面之间用通道 + `cx.background_executor()` / `entity.update()` 交接。
-
-**开关与配对**:默认关。设置里「远程访问」选了一种方式后,只监听局域网地址(不监听公网接口),生成 256 位连接码,界面上显示二维码
-(内容:`http://<局域网 IP>:<端口>/#k=<连接码>`)。所有请求带 `Authorization: Bearer <连接码>`(WS 用 `?k=` 或首帧),不对返回 401。
-重新生成连接码 = 踢掉所有手机。有手机连着时侧栏 / 状态栏标出「手机已连接」,终端标签标「手机在操作」。
-**阶段 2 是明文 HTTP**,局域网里的人能看到流量 —— 界面上写明「只在可信网络里打开」;阶段 3 上端到端加密后,局域网直连也走同一套加密。
-
-**手机网页从哪来**:阶段 2 由桌面服务直接提供(`GET /` 返回打包好的手机网页),同源,不用处理跨域;这是用户自己的电脑,可信。
-阶段 3 起网页改由我们的静态站提供(见第二节)。
-
-**终端同步(只在桌面模拟一次)**:桌面的 alacritty 是唯一的终端状态;**不转发 PTY 原始字节**,而是把画面转成 ANSI 发给手机的 xterm.js:
-- 接上时发一整屏:清屏 + 每行(带 SGR 颜色属性)+ 光标位置 + 当前模式(备用屏、鼠标上报、括号粘贴、应用光标键 —— 用对应的 DECSET 序列,
-  让 xterm.js 自己按模式编码输入)+ 最近 N 行回滚(普通屏时)。
-- 之后在终端每次 Wakeup 时只发变了的行(按行比较上一次发出的内容),合批、最多每秒 30 帧;模式变化时补发 DECSET。
-- 好处:任何时候接上、断线重连都只要再发一整屏;中间漏帧无所谓;不用碰 alacritty 读 PTY 的线程。
-
-**接口**(JSON;时间是 unix 秒):
-
-| 接口 | 用途 |
+| Part | Path |
 |---|---|
-| `GET /api/hello` | `{ name: 电脑名, version, lang }`,配对后第一次调用,确认连上 |
-| `GET /api/agents` | 所有项目 / worktree / agent:`{ projects: [{ name, root, worktrees: [{ name, branch, path, agents: [{ id(会话 id), tab, agent, phase, detail, prompt, updated_at, waiting?: { kind: "permission"/"question"/"idle", text, command?, options?: [{ key, label }] } }] }] }] }` |
-| `WS /api/events` | 状态有变化就推一条 `{ t: "agents", ... }`(同上结构,先整份后增量都可以,阶段 2 先整份) |
-| `POST /api/answer` | `{ tab, key, fp }`:往这个终端里按选项对应的键(`"1"`…`"9"` / `"esc"`)。数字键必须带 `fp`(`waiting.fp` 原样带回),电脑当场再认一遍屏幕,同一块提示才按,否则 `409 prompt_changed`(手机刷新);不带回 `400 missing_fp`。只对 gtree 内嵌终端的 tab 有效,别的返回 `409 not_embedded` |
-| `POST /api/delegate` | `{ id, approve }`:批准 / 拒绝一张委派卡片(`delegates[].id`)。200 = 生效;`409 gone` = 卡片已经不在了(电脑上处理过 / 另一台手机抢先 / 发起方不等了),什么都没做 |
-| `WS /api/term/<tab>` | 终端:服务端发 `{ t: "frame", d: <ANSI> }`、`{ t: "title", s }`、`{ t: "exit" }`;手机发 `{ t: "in", d }`(输入原样写 PTY)、`{ t: "resize", cols, rows }`(手机在操作时按它改尺寸)、`{ t: "release" }`(手机放手,桌面恢复自己的尺寸) |
-| `GET /api/changes?path=<worktree>` | 改了哪些文件:`[{ path, status, added, removed, binary, image }]`(和开工前 / 主分支比,沿用桌面「改动」的口径) |
-| `GET /api/diff?path=<worktree>&file=<相对路径>` | 单文件 diff:`{ hunks: [{ old_start, new_start, header, lines: [{ kind: "ctx"/"add"/"del", old?, new?, text }] }] }` |
-| `GET /api/image?path=<worktree>&file=<相对路径>&rev=old\|new&w=<像素宽>` | 图片:按 `w` 缩好返回(PNG/JPEG),不给 `w` 返回原图;`rev=old` 取开工前那版 |
+| Phone app (web + iOS from one codebase, TSX on the nsh framework) | `mobile/prototype/` |
+| Phone app's own Rust module (keychain, Bonjour) | `mobile/prototype/native` |
+| Terminal page (runs in a WebView / iframe) | `mobile/prototype/term-web/` |
+| Desktop server (HTTP/WS + protocol, no GPUI) | `crates/gtree-remote` |
+| Desktop glue (agent state, terminals, diffs → server) | `crates/gtree-ui/src/remote.rs`, `crates/gtree-ui/src/remote/` |
+| mDNS registration | `crates/gtree-dnssd` (system `dns_sd`) |
+| Relay | separate public repo `dobbylabhq/gtree-relay` (Cloudflare Workers) |
+| Push forwarding service for the iOS app | `push-relay/` |
 
-**补充约定**(2026-11-06,手机端联调前定):
-- `phase` 取值就是 `AgentPhase` 的 snake_case:`idle` / `working` / `tool` / `waiting` / `error`。
-- `waiting.kind = "idle"`(做完一轮、等下一句)不进「等你」卡片堆,在「全部」里显示「做完了」;只有 `permission` / `question` 进卡片堆。
-- `detail` = 它现在在做什么;`prompt` = 你最后对它说的话(可作副标题)。`updated_at` 在 `waiting` 时就是开始等的时刻。
-- **授权选项从终端画面读**(2026-11-07,B13 第 2 步):`waiting` 的 `options` 不再由电脑猜,而是扫一轮状态后读那个终端此刻的屏幕,
-  用 `gtree_core::cc_prompt` 认出提示,补上 `question`(问句原文)、`detail`(按行:第一行工具名「Bash command」「Create file」,往下说明 / 命令 / 要写的内容)、
-  `truncated`(命令太长、开头滚出屏幕)、`options: [{ key, label, selected }]`(终端里的真实编号和原文)、`fp: { question, detail, options }`(指纹)。
-  认不出画面就没有 `options` / `fp`,手机上只给「去终端里回答」。手机把第 1 项显示成「允许」、以 No 开头的显示成「拒绝」、带 always allow 的显示成
-  「以后这类都允许」并把原文当范围说明(高风险命令不给);其余选项(切到自动模式等)手机上不给。按的时候带 `fp`,见 `POST /api/answer`。
-  实现:`gtree-ui/src/remote/prompt.rs`(`enrich` / `decide`,纯函数有测试),手机 `remote/map.ts`(`node remote/map.test.mjs`)。
-- `tab` 就是 `/api/term/<tab>` 用的 id;为空 = 不在 gtree 终端里,只能看。
-- **委派卡片**(2026-11-07,B7 第 8 步):`/api/agents`(和事件推送)多一个 `delegates: [{ id, kind: "open"/"send"/"interrupt"/"approve", from, to,
-  program, line, body, opens_tab, verified, since }]` —— 别的 agent 经 gtree 要开标签 / 往标签里发话 / 叫停 / 让你确认,在等你批准的。
-  `from` / `to` 是「项目 / worktree」(`from` 空 = 认不出),`body` 是交给对方的原话,`line` 是电脑界面语言的一句话(手机按前几项自己拼中文,
-  它只作兜底)。手机把它们排进「等你」同一个队列(id 是 `d:<id>`,不进「全部」),只有「拒绝 / 批准」;`verified=false` 标琥珀、要按住才批准;
-  **「这个项目总是允许」手机上不给**(只在电脑上点)。批准走 `POST /api/delegate`,电脑上执行的是和点卡片同一条 `rpc_decide`,护栏(层数、
-  同时在干活的个数、受信任规则)照查;同一张卡只生效一次(`RpcState::take`)。卡片一变电脑就重推,不等 1.5 秒一轮的状态扫描 ——
-  一边处理掉,另一边立刻消失。推送里委派卡的 `card` 是 `d:<id>`,点了直达那张卡;已经处理过就留在「等你」页并提示。
-- `/api/events` 用 WS 的 ping/pong 心跳(服务端每 15 秒 ping);阶段 2 只推整份。
+## Product stance
 
-**设备配对(2026-11-06 定,安全必做)**:连接码之外,每台手机还要在电脑上被允许一次。
-- 手机第一次打开时生成随机设备 id(128 位,存 nsh Storage),每个请求带 `X-Gtree-Device: <id>`、`X-Gtree-Device-Name: <名字,如「iPhone · Safari」>`;
-  ~~WS 和图片地址用 `?d=<id>`~~ —— 2026-11-07 起设备 id **只认请求头**(网址里的会进日志 / 历史);手机全部走加密通道,id 在通道第一帧里。
-- 连接码对、设备没被允许 → `403 {"error":"device_pending"}`;电脑上弹出「有一台新手机想连接:<名字> · 经<局域网 / Tailscale / 中继>,允许吗?」
-  (允许 / 拒绝,不处理 2 分钟后作废);被拒 → `403 {"error":"device_denied"}`(这台 id 10 分钟内再来不弹,防骚扰)。
-- 允许过的设备存 `~/.gtree/remote-devices.json`(600):id、名字、允许时间、最后使用时间、最后来自哪种方式。**30 天没用自动失效**。
-- 设置「远程访问」里列出设备,可单独「移除」(立即断开它的所有连接);「重新生成连接码」= 清空全部设备。
-- 手机上:`device_pending` 显示「请在电脑上点『允许』」并每 2 秒重试;`device_denied` 显示「这台电脑拒绝了连接」。
-- **已接界面(2026-11-07)**:服务一律 `require_device`;新手机弹桌面通知(允许 / 拒绝)+ 设置里「允许连接的手机」列表(移除即断开,
-  `/api/tl` 等 WS 共用 `ws_loop` 的设备校验);换连接码清空设备。手机端终端块缓存按电脑分开(连接码单向算出的标记),
-  被移除(再来变 `device_pending`)、被拒、连接码作废时清掉那台电脑的缓存。限流沿用核心库:同时待确认 ≤3、拒绝后 10 分钟不再弹。
-- **架构审查补的三件(2026-11-07)**:①服务一律 `require_e2e`:明文 `/api/*` 带对的连接码和设备头也回 `403 e2e_required`
-  (之前连接码 + 任意 `X-Gtree-Device` 就能绕过配对和加密);②**全局限流**:10 分钟内最多弹 3 次新提示(换着设备 id 刷也一样),
-  超出回 `403 {"error":"device_limited"}`,手机显示「电脑那边请求太多,稍后再试」并 15 秒后重试;③**配对校验码**:
-  `HMAC-SHA256(电脑内存里每次启动随机的密钥, "gtree-pair-check" ‖ 设备 id)` 取 4 位数(带密钥:拿到连接码的人没法离线挑一个和你手机同码的设备 id),电脑的提示 / 设置里和手机等待页都显示(`device_pending` 的回应带 `check`),
-  一致才该允许 —— 同时有别人拿着连接码来请求时,用户认得出哪个是自己的手机。第 5 步再让设备用自己的密钥签名证身份。
-- **设备用自己的密钥证身份(2026-11-07,B13 第 5 步②;电脑 `gtree-remote/src/ident.rs`、`devices.rs`,手机 `remote/ident.ts`、`device.ts`)**:
-  - 手机有一把 Ed25519 密钥:浏览器支持 Ed25519 时用 WebCrypto **不可导出**的密钥(存 IndexedDB `gtree-ident`),不支持(老 iOS、App 里没有)时
-    Storage 里存种子(`gtree.device.seed`)用 noble 签。已有的优先(身份不能变),生成后读回核对才用;都拿不到就按旧手机连。
-  - 设备 id = `SHA256("gtree-device-id" ‖ 公钥)` 前 16 字节十六进制。hello 多带 `key`(公钥)、`sig`、`ns`:
-    `sig = Ed25519("gtree-device-sig v1" ‖ msg1 ‖ msg2 ‖ device)`,签的是这一次握手,别的连接拿去用不了;电脑验不过回 `{t:"error",error:"bad_signature"}` 断开
-    (带了钥匙就必须验得过,不退回「当旧手机」)。
-  - **迁移(用户定:已配对的不用重新配对)**:升级前存的老随机 id(`gtree.device`)留着,hello 的 `device` 继续报它 —— 老电脑照旧按它认;
-    新电脑看到 `device` ≠ 公钥算出的 id,就把那条**还没绑钥匙**的老记录绑到这把公钥(只绑一次,记录 id 不变,推送订阅等跟着走)。
-    之后这条记录只认这把钥匙:没签名的拿老 id 来回 `denied`;另一把钥匙拿老 id 来当新设备待确认。新手机没有老 id,`device` 就报公钥算出的 id。
-  - **过渡期 30 天**(用户 2026-11-07 定):从这台电脑第一次运行带过渡期的 gtree 起算(设备表里的 `sign_since`,只记一次;判期限用「见过的最大时间」
-    `clock_max`,时钟往回拨不延长)。期内没签名的旧手机照常按 id 放行 / 配对,电脑设置的设备行写「旧版 · 还剩 N 天,之后要重新配对」(记录里没有 `key`)。
-    到期后没签名的 hello 一律回 `{t:"error", error:"phone_too_old", reason:"unsigned"}` 并断开(老页面认得这个码,引导页说页面太旧、重新扫码);
-    已连着的每分钟看一次、到期即断;还没绑钥匙的老记录不再凭老 id 迁移,升级后的手机当新手机在电脑上确认一次。已绑钥匙的不受影响。
-  - **校验码绑定这次连接**:`SHA256("gtree-pair-check v2" ‖ k_conf ‖ msg1 ‖ msg2 ‖ Ns)` 前 4 字节 mod 10000,手机和电脑**各自算**,每次连接都不同;
-    msg1 的随机数 Np = `SHA256("gtree-sas-commit" ‖ Ns)`(先承诺,hello 里再亮出 Ns,电脑核对)—— 中间人当「电脑」时要先定 msg2 才看到 Ns,
-    当「手机」时要先发 msg1 才看到电脑的 msg2,两头都挑不出同码的值。等待页显示手机自己算的(电脑 `proto` ≥ 3 且这次签了名时),不信电脑给的;
-    电脑的提示显示它算的,待确认时手机重连换了码,提示原地换新(不占限流)。旧手机 / 旧电脑仍用上面按设备 id 的 HMAC 码。
-  - 测试向量:`remote/ident-vectors.json`(`GTREE_IDENT_VECTORS_OUT=<路径> cargo test -p gtree-remote ident::tests::固定向量` 重新生成),
-    `node remote/ident.test.mjs` 逐项对拍。
+Other phone clients mirror terminals one by one. gtree's phone app is a **dispatch console for the whole agent team**, built
+on what only gtree knows:
 
-**通道里的优先级和协议版本(2026-11-07,B13 第 9 步)**
-- 电脑往手机发的帧分两级(`gtree-remote/src/server/outq.rs`):**高** = 通道里的 WS 帧(终端时间线 / 整屏、事件)、设备状态、错误,有就先发;
-  **低** = HTTP 回应(`res` + `chunk`… + `end`),按请求分开排、轮流每次一帧(同一请求内顺序不变),回应体切成 ≤32KB 的块。
-  每轮低优先最多发 256KB 就回去读手机的输入。效果:手机点开一张大图时,终端回显、「等你」的回答、事件推送不用等图发完。
-- 协议版本(2026-12 升到 4:state 带电脑签名、路线、合并握手,见下面「几条路同时开」):握手后第一帧手机发 `{t:"hello", device, name, proto, min}`,电脑回 `{t:"state", …, proto, min}`(`e2e::PROTO` / 手机 `e2e.ts` 的 `PROTO`,
-  现为 3 —— 3 = hello 带设备签名、校验码两边各自算;`MIN_PEER_PROTO` 现为 1)。没带的按 1。手机比电脑的 `min` 旧 → 电脑回 `{t:"error", error:"phone_too_old"}` 并断开,手机引导页说
-  「这个页面太旧了,重新扫码打开最新的」;电脑比手机的 `min` 旧 → 手机停止重连,引导页说「电脑上的 gtree 版本太旧,升级后点『再试一次』」。
-  **什么时候加版本号**:帧格式或接口语义变了、老的一方没法正确处理时加 `PROTO`;要求对方至少是新版时再抬 `MIN_PEER_PROTO`(只加字段不用动)。
-  网页由电脑下发(局域网 / Tailscale、旧中继)时两边总是同一版;**中继托管的网页**(H1,见「中继托管手机网页」)、以后的 App 会和电脑上的 gtree 版本错开,
-  靠这个握手说清该更新哪一边。
+- relationships between agents (ledger, look / ask / delegate, "A and B are editing the same file");
+- precise state from hooks and session logs, so a "waiting for you" card says exactly what to decide and offers buttons;
+- but **the terminal is always fully usable** — the console is an addition, not a replacement.
 
-**只走选中的那一种(2026-11-07 用户定;2026-12 被下面「几条路同时开」取代)**:当时远程访问是四选一(偏好 `remote_method`),
-二维码只带选中那一种、手机只连一个地址。
+## Architecture decisions
 
-**几条路同时开(2026-12,iOS App 阶段 1;实现 `gtree-ui/src/remote.rs`、`gtree-remote/src/server/session.rs`、手机 `remote/e2e.ts` `route.ts` `link.ts` `client.ts`)**
-- **电脑**:设置里局域网 / Tailscale / 中继三个开关(偏好 `remote_routes`,逗号分隔;没有它时按 `remote_method` 迁移,再老的三个开关开了几个就开几个)。
-  服务同时听开着的每一种:局域网 IP、Tailscale 地址(同一个首选端口)、给隧道的 127.0.0.1(随机端口);Tailscale 绑不上时去掉它照样起别的。
-  局域网地址每 10 秒在后台看一次,变了(换 Wi-Fi / DHCP)就重新绑;手机那边老地址不通先走别的路,连上后从 state 拿到新地址。
-- **中继隧道常开**(开着中继就连着):手机在外面时只有中继通,电脑没法知道手机什么时候要用 —— 「需要时才开」做不到;空闲时只有 WS 心跳
-  (Cloudflare 自动应答,不唤醒中继、不计费),额度只花在真走中继的流量上。省中继靠手机:直连优先、中继晚 400ms、走中继时一探到直连就切走(第一原则)。
-- **电脑身份**:`~/.gtree/remote-host-key`(Ed25519 种子,600;换连接码不换)。state 里带 `host: {key, sig}`,
-  `sig = Ed25519("gtree-host-sig v1" ‖ msg1 ‖ msg2)`(签这一次握手);指纹 = `SHA256("gtree-host-id" ‖ 公钥)` 前 16 字节十六进制。
-  手机钉住指纹(链接 v2 的 `h=`;老链接第一次连上时记下),之后每条路都要验得过、对得上,**钉了指纹的电脑不签名也算失败**(不许降级)。
-  验不过的那条路作废、别的路照常;全都验不过 → 当「连接码不对」处理(重新扫码)。向量:`ident-vectors.json` 的 `host_*`。
-- **state(PROTO 4)**:`{t:"state", state, proto, min, check?, host?, routes?, hello?, agents?, asig?}`。`routes` = `[{kind, base}]`
-  (局域网 / Tailscale `http://ip:端口`,中继 `<中继>/c/<路由令牌>`),**设备被允许后才带**(局域网地址不给没被允许的人);
-  `hello` = 电脑名 / 版本 / 语言,`agents` = 状态快照,`asig` = 快照指纹 —— **合并握手**:手机不再单独 `GET /api/hello`、`/api/agents`,
-  开事件连接时带 `?have=<asig>`,一样就不再整份推一遍。手机的 hello **紧跟 msg3 发出**(不等 msg4)。连上一共 2 个来回(原来 5 个 + 一次重复推送)。
-  老电脑(state 没有这些)手机照旧单独请求;老手机(proto < 4)不看这些字段,照常用。
-- **链接 v2**(`gtree-ui/src/remote.rs` 的 `links`、手机 `remote/link.ts`,两边都有测试):
-  - App:`gtree://pair?k=<连接码>&v=2&h=<指纹>&lan=<ip:端口>&ts=<ip:端口>&relay=<中继主机>`(自定义 scheme 不经服务器);
-  - 网页:`<主页面>#k=<连接码>&v=2&h=…&lan=…&ts=…&relay=…`(主页面 = 中继 > 局域网 > Tailscale;连接码和地址都在 `#` 后面,不进服务器日志;
-    老网页只认 `#k=`,照常用);
-  - `relay` 是 https 时只写主机,手机由连接码算路由令牌(`routeToken`,和 `tunnel::route_token` 一致)拼出 `https://<主机>/c/<令牌>`;
-  - 老链接(`#k=`、`/c/<令牌>/`、`?r=`、静态站 `#r=&t=`、可行性验证的 `gtree://pair?l=`)照样认。路线里的地址只是「去哪试」的线索,
-    连上照样验连接码握手、电脑签名、设备签名;认不出的地址(带路径、空格)不要。
-- **手机选路**(纯函数 `route.ts`,`node remote/route.test.mjs`;整套握手用假电脑跑 `node remote/route-race.test.mjs`):
-  - `planAttempts`:直连(局域网、Tailscale)立刻一起发,有直连时中继晚 `RELAY_DELAY_MS = 400`,只有中继就立刻发;https 网页里 http 的路不试;
-  - 谁先完成「握手 + 第一帧 state(电脑签名验过)」用谁,其余放弃;单条路「连接码不对」不算数(局域网 IP 换手后可能是别人的电脑),
-    全都不通时按 版本 > 连接码 > 不是那台电脑 > 够不到 报(`pickFailure`);
-  - 走中继时每 30 秒、回到前台时 `probeDirect()` 只试直连,通了就换:新通道就绪 → `onUp(route, switched=true)` → 事件 / 终端 / 对话在新通道上
-    重新订阅(新的开好了再关旧的;对话带游标只补缺的,终端 `init` 标 `resume`,页面留着指纹没变的块和滚动位置)→ 旧通道上的连接都关了再关(最多 10 秒);
-  - 当前通道断了 → `onDown` → 立刻全部再试一轮(之后 1、2、4、8、15 秒退避),通了同样走 `onUp`。**连接状态只有一套**:终端 / 对话页不自己重连;
-  - 回到前台(App `lifecycle()` / 网页 visible):离开 ≥ 20 秒直接换新通道(多半是半开的连接),不到 20 秒在当前通道上 1.5 秒快速探活
-    (以前要等 20 秒心跳 + 8 秒超时,最多 28 秒才发现断了);确认通着之前回答按钮置灰(`source.linkOk`);
-  - 顶上细提示:连上 / 换路时「直连 · 局域网」「经中继连着」「已切到直连」,几秒后收起;连不上时「正在重新连接电脑 · 原因」,点开看每条路各自的原因
-    (`diagnose` 对每条路各探一次 `/healthz`),不再用浮层盖住卡片头。
-- **电脑那头每个来回多出的 30–60ms**(2026-12 查清):一条「手机 → 电脑 → 手机」的消息要穿过 加密通道线程(读超时 30ms 才发外发队列)→ 回环桥
-  (读超时 15ms 才转手机来的)→ 本机 WS 线程(读超时 30ms 才推),三段轮询叠起来。现在三段都是「有动静后 2 秒内 2ms 一轮,安静了退回原来的间隔」
-  (`server.rs` 的 `poll_for`);调试版 `GTREE_DEBUG_OLD_POLL=1` 用改之前的间隔,前后对比用。
-- 调试:`GTREE_REMOTE_ROUTES=lan,relay`(调试版)盖过偏好;`GTREE_DEBUG_PANES` 的 `remote:<lan,relay>` 在运行中改开着哪几条(空 = 全关),
-  端到端测「直连断了切中继、恢复后切回来」;`GTREE_DEBUG_ALLOW_DEVICES=1` 时日志 `remote-debug entry` 打出网页链接和 App 链接。
+**First principle: use the relay as little as possible.** Every relay round trip is slow (200–500 ms from some regions) and
+consumes the user's own relay quota. Connect directly whenever possible, do work locally on the phone, and send only changes,
+on demand, batched.
 
-**连不上时说清原因(2026-11-07,第 7 步)**:加密通道的 WS 失败时浏览器拿不到细节,连续第二次失败起另探 `<基址>/healthz`
-(5 秒超时;电脑的 healthz 带 `Access-Control-Allow-Origin: *`,中继模式跨源也读得到;中继在电脑没连上时回 502 + `x-relay-tunnel-offline`):
-`navigator.onLine` 为假 → 手机没网;探不到 → 局域网「找不到电脑」(同一 Wi-Fi / 公司网络隔离 / 别睡 / 开着远程访问)、Tailscale 地址(100.64/10)
-「手机上的 Tailscale 要开」、中继「连不上中继服务器」;502 → 电脑没连上中继;504 → 电脑没及时回应;200 → 电脑在线但加密没建起来(重启中 / 版本旧)。
-重连提示下面多一句原因,设置页「电脑」那行也换成它;连上就清掉。判断是纯函数 `reasonOf`(`remote/diagnose.ts`),有测试。
+| Decision | What | Why |
+|---|---|---|
+| One session | The phone attaches to the PTY the desktop already has open; it never spawns its own process | Desktop is the single source of truth |
+| Terminal size | **Belongs to the desktop by default**; the phone scales the desktop-sized screen to fit. The phone takes over only when the user taps "Use phone size" (see [Terminal size ownership](#terminal-size-ownership)) | A PTY has one size; glancing from the phone must not shrink the desktop terminal |
+| App framework | nsh (TSX UI, Rust core): one codebase for iOS / Android / web | Native controls and feel |
+| Terminal state | Desktop alacritty is the only terminal emulator; it splits output into finalized lines (in blocks) + a live screen | Emulate once, phone only draws |
+| Terminal on phone | "Terminal timeline": live screen at the bottom (xterm.js), history above, fetched in blocks and cached by fingerprint | Native scrolling; only the live area needs pushing |
+| Claude Code on phone | Default is the **conversation view** (reads the session log); the raw terminal is a secondary entry | Full-screen Claude Code keeps no scrollback |
+| Connection | LAN, Tailscale and relay can all be enabled at once; the phone picks a route | Corporate Wi-Fi often isolates clients |
+| Relay | Desktop dials out over WSS; generic tunnel (HTTP / SSE / WS, routed by `sha256(route token)`); Cloudflare Workers free plan (Durable Objects + hibernating WebSockets) — overage errors instead of billing. Each user can deploy their own; a team can share one | No port forwarding |
+| Encryption | End-to-end: X25519 + HKDF + ChaCha20-Poly1305, keyed by the connection code; the relay sees only ciphertext | The phone gets a shell |
+| Where the web page comes from | Never from an arbitrary desktop through a shared relay origin (see [Relay-hosted phone page](#relay-hosted-phone-page)) | A page served through the tunnel could steal other users' secrets |
+| WebRTC hole punching | Not done; the transport is an interface so it can be added later | Complexity vs. measured benefit |
+| Images | Desktop downscales to phone width; full size only when zoomed past screen resolution; cached on phone | First paint over the relay |
+| Scope | Only terminals opened inside gtree can be controlled; external sessions are status-only | gtree doesn't own those PTYs |
+| UI language | en / ja / zh in `mobile/prototype/i18n/<area>.ts` (one interface + three consts, `t().<area>.<field>`). Language = setting > phone language > desktop's `lang` > English. The terminal iframe uses `term-web/src/i18n.ts` (`termT()`), switched by a `{t:"lang"}` message | Missing translations fail type-checking instead of silently falling back |
 
-**端到端加密(2026-11-06 定,安全必做;紧接设备配对之后做)**
-- 目标:中继(和 Cloudflare)看不到内容、冒充不了任何一方;**连接码永远不在网络上传**。
-- 通道:手机开一条 WS `…/__e2e__`(中继下是 `wss://<中继>/c/<路由令牌>/__e2e__`,局域网 / Tailscale 下是 `ws://<地址>/__e2e__`),
-  所有接口请求和 WS 都**复用在这一条加密通道里**。桌面在 gtree-remote 里直接处理 `/__e2e__`,解密后交给同一套接口处理。
-- 握手(带连接码认证的 ECDH):手机发 `{x25519 公钥 P, 随机数 Np}`,桌面回 `{公钥 D, Nd}`;双方算
-  `HKDF-SHA256(ikm = X25519(..), salt = SHA256("gtree-e2e-salt" ‖ 连接码), info = "gtree-e2e v1" ‖ P ‖ D ‖ Np ‖ Nd)` 得出
-  两个方向的数据密钥 + 一个确认密钥;双方各发一次 `HMAC(确认密钥, 角色 ‖ 握手记录)` 互相确认,不对立即断开。
-  不知道连接码的一方(包括中继)算不出密钥;每次会话新的临时密钥 → 前向保密。
-- 帧:ChaCha20-Poly1305(或 AES-256-GCM),每方向 64 位计数器做 nonce,收到乱序 / 重放直接断开。帧内 JSON:
-  `{t:"req",id,method,path,headers,body}` → `{t:"res",id,status,headers}` + `{t:"chunk",id,b}` + `{t:"end",id}`;
-  `{t:"wsopen",id,path}` / `{t:"ws",id,d}` / `{t:"wsclose",id}`。设备 id / 名字放在握手完成后的第一帧。
-- **加密后不再接受明文 `/api/*`**(三种方式都是;只留 `/healthz` 和静态页)。图片经通道取回后转成 `data:` / blob 给看图器。
-- 手机端加密库用 `@noble/curves` + `@noble/ciphers` + `@noble/hashes`(纯 JS,局域网 http 页面没有 `crypto.subtle` 也能用)。
-- **手机网页不经各台电脑的隧道下发**(2026-11-07,安全审查 H1):见下面「中继托管手机网页」。局域网 / Tailscale 模式下网页仍由电脑自己提供。
-  另备的静态站 `https://m.dobbylab.com`(`#r=<中继地址>&t=<路由令牌>&k=<连接码>`)构建好了没部署,现在不是必需。
+Security baseline: every phone is paired individually and can be removed individually on the desktop; regenerating the
+connection code invalidates all phones; the desktop clearly shows when a phone is connected.
 
-**中继托管手机网页(2026-11-07,安全审查 H1;中继 1.1.0,待部署)**
-- 为什么:多人共用的中继上,各台电脑经隧道在同一个源(中继域名)下各自下发网页,谁都能发一个恶意页面、读走别人手机存的连接码和设备 id。
-- 中继(`gtree-relay`)根路径用 Workers 静态资源托管**一份固定构建**:`scripts/sync-page.sh <gtree 仓库>` 调本仓库的 `build-mobile-web.sh` 拷进 `public/`,
-  `page.mjs` 记下 gtree 提交(`/healthz` 的 `page`)。静态文件由资源层直接应答(不算 Workers 请求、免费),`_headers` 带 CSP(`connect-src 'self'` + 中继域名)。
-- 路由:`/c/<令牌>/__e2e__`(WS)、`/c/<令牌>/healthz` 照转给电脑;`/c/<令牌>/` 下其他 GET 一律 302 到 `/?r=<令牌>`(旧二维码、主屏幕图标都还能用,
-  浏览器把 `#k=…` 带过去);别的方法 / WS 404,到不了电脑。`/healthz` 报 `pages: 1`(托管页面的能力版本)。`PAGE=off` 恢复旧做法(单人中继)。
-- 电脑(`tunnel.rs`):每次连隧道前读中继 `/healthz` 的 `pages`;≥1 时二维码是 `https://<中继>/?r=<路由令牌>#k=<连接码>`(`tunnel::hosted_page_url`),
-  隧道里除了 `/healthz`、`/__e2e__` 一律不转给本机服务;0(没更新的自建中继)照旧格式 `/c/<令牌>/#k=…`、页面照旧由电脑下发,设置里提示「中继版本旧,建议更新」。
-  还没读到时先给旧格式(新中继会把它跳到新地址)。
-- 手机(`boot.ts`):页面地址带 `?r=<令牌>` 时接口是 `<页面>/c/<令牌>`;以前存下的配置(base = `/c/<令牌>`,当时页面和接口同在那儿、没标 relay)同源、照用,
-  不再拿页面地址顶替 —— 已配对的手机不用重扫。推送:老作用域 `/c/<令牌>/` 的 service worker 订阅照认,在新页面里重新开一次推送后注销老的(`host.js`)。
-- iPhone 主屏幕上存的旧图标打开后跳到 `/?r=`,超出了它记下的作用域,可能顶上多一条地址栏;删掉重新「添加到主屏幕」即可(存储同源,不用重新配对)。
+## Routes: LAN, Tailscale, relay
 
-**m.dobbylab.com 部署**(2026-11-07 备好,**部署前要用户点头**;Cloudflare Pages 免费计划:静态请求和流量不计费、每月 500 次部署,
-超了只是当月部署不了,不会扣费)
+Settings → Remote access has three independent switches (preference `remote_routes`, comma-separated; older single-choice
+preferences migrate automatically).
 
-1. 构建:`scripts/build-mobile-web.sh`(要 nsh 命令:`NSH=<路径>` 或在 nsh 仓库 `cargo build -p nsh-cli`;Apple 自带 clang 没有 wasm 目标,
-   脚本自动用 Homebrew 的 `llvm`)。产物在 `mobile/prototype/dist-web/gtree/`(约 8 MB,`.gitignore` 里),里面带生成好的 `_headers`。
-2. `_headers` 的 CSP(脚本里生成,2026-11-07 用 Chrome 打开 `?demo=1` 实测零 CSP 报错):
-   `default-src 'none'`;脚本只许本站(外站一个都不许),但有三处放宽 —— `'unsafe-inline'`(nsh 运行时在同源 iframe 里动态建 importmap,
-   内容带随域名变的绝对地址、算不了哈希;`'strict-dynamic'` + 哈希实测会挡掉内联入口静态 import 的运行时)、`blob:`(模块按 Blob 地址 import)、
-   `'wasm-unsafe-eval'`(wasm 运行时);`connect-src` **只放 `relay.dobbylab.com`**(https + wss),`frame-ancestors 'none'`、`base-uri 'self'`。
-   以后 nsh 改成外链 importmap,就能去掉 `'unsafe-inline'`。
-3. 第一次:`npx wrangler login`(要用户本人登录 Cloudflare),`npx wrangler pages project create gtree-mobile --production-branch main`。
-4. 部署:`npx wrangler pages deploy mobile/prototype/dist-web/gtree --project-name gtree-mobile --branch main`。
-5. 域名:Pages 项目 → Custom domains → `m.dobbylab.com`(dobbylab.com 的 DNS 在 Cloudflare 上时自动加 CNAME 到 `gtree-mobile.pages.dev`)。
-6. 验:`curl -sI https://m.dobbylab.com/ | grep -i content-security-policy` 有;手机 / Chrome 打开 `https://m.dobbylab.com/?demo=1` 能用、控制台没有 CSP 报错。
-7. 切二维码(部署验过之后,改 `gtree-ui/src/remote.rs` 中继那一项):`tunnel::phone_url` 换成 `tunnel::static_site_url(tunnel::STATIC_SITE, 中继地址, 路由令牌, 连接码)`
-   (已写好、有测试)。—— 2026-11-07 起中继模式改由中继自己托管页面(见「中继托管手机网页」),这一步不再必需。
-- **要用户定**:①部署本身(用谁的 Cloudflare 账号);②自建中继的人:CSP 只放了官方中继,用自建中继时网页要由电脑自己提供(现在的
-  `<中继>/c/<令牌>/` 方式)—— 或者把 `connect-src` 放宽成 `wss: https:`(任何站,XSS 时数据能被发走,不推荐)。
-- App 的 Face ID(打开 App、批准高风险操作时验证本人):nsh 没有生物识别接口,要宿主原生代码,放进「App 上架」阶段一起做。
+- **LAN**: listens on the LAN IP only (never a public interface). The LAN address is re-checked every 10 s in the background
+  and re-bound when it changes (Wi-Fi switch / DHCP).
+- **Tailscale**: the desktop detects its Tailscale address **only by reading existing network interfaces**. gtree never runs
+  binaries inside another app's bundle and never starts or connects Tailscale for the user. If binding fails, the other routes
+  still start.
+- **Relay**: any relay speaking the same tunnel protocol (URL + secret). The tunnel stays connected while enabled; idle cost is
+  only WebSocket heartbeats, which Cloudflare auto-answers without waking the relay.
 
-**手机端**:把原型的假数据换成一个 `Remote` 客户端(同样的接口签名);保留假数据模式(`?demo=1` 或连不上时可选),网页演示和截图仍能用。
-终端组件的 `TerminalConn` 直接接 `WS /api/term/<tab>`。
+### Desktop identity
 
-## 九、推送(Web Push,2026-11-07)
+`~/.gtree/remote-host-key` (Ed25519 seed, mode 600; survives connection-code changes). Each `state` frame carries
+`host: {key, sig}` with `sig = Ed25519("gtree-host-sig v1" ‖ msg1 ‖ msg2)` over the current handshake. Fingerprint =
+first 16 bytes (hex) of `SHA256("gtree-host-id" ‖ pubkey)`. The phone pins it (link `h=`, or on first connect for old links);
+afterwards every route must verify and match, and **a pinned desktop that doesn't sign counts as failure** (no downgrade).
 
-- **推什么**:agent 进入「等你授权 / 在问你」、委派卡片等你批准。做完一轮等下一句(idle)不推。同一件事(卡 + 开始等的时刻)只推一次;
-  gtree 刚启动时已经在等的不补推;手机正开着「等你」页时不推(事件连接上手机报可见性,切后台发 `{t:"vis",v:false}`;45 秒没来请求也当不在前台)。
-- **路径**:电脑用自己的 VAPID 私钥签名、用手机给的密钥加密,直接 POST 到 Apple / Google / Mozilla 的推送服务,**不经中继**;推送服务看不到内容。
-  内容只有标题(「<worktree> 在等你授权 / 在问你」「有委派等你批准」,电脑界面语言)、固定一句「点开看详情」、卡 id ——
-  **要执行的命令、问题原文、委派要做的事都不进推送**(2026-11-07 用户定:会显示在锁屏上),点开在「等你」页看(`gtree_remote::notify::payload`)。点开 → 网页开着就切回并把那张卡挪到最前,没开着就打开网页后直达;
-  卡已经不等了 → 打开它的终端并提示。
-- **开关**:手机「设置 → 推送」一个开关(订阅交给电脑、按设备存);电脑「设置 → 允许连接的手机」里显示「推送已开」、能「停掉推送」;移除设备即删。
-- **限制**:浏览器只在 https 下给推送 —— 局域网 / Tailscale 直连(http)开不了,要用中继地址(以后 m.dobbylab.com 同理)。
-  **iPhone 只对「添加到主屏幕」后从图标打开的网页有效**(iOS 16.4+);主屏幕网页和 Safari 不共用存储、扫码又总在 Safari 里打开,
-  所以连接码在地址里的去留按环境分(2026-11-07 用户定,`remote/link.ts`):**iPhone 的 Safari 里(非 standalone)留在地址里**(从存的配置连时也写回去),
-  这样「添加到主屏幕」记下的地址带着连接码,从图标打开就直接连上;连上后提示一次「点分享 →『添加到主屏幕』」。**从主屏幕打开的**读 `#k=`、
-  存进自己的存储再抹掉;其他浏览器 / 安卓照旧读完就抹。代价:iPhone Safari 的地址栏 / 历史记录里留着连接码(只在 # 后面,不发给服务器;
-  光有连接码连不进来,新手机还要电脑上点「允许」)。「粘贴连接地址」(电脑设置里「复制」)留作兜底。通知权限要在点开关的那一下问;无头 Chrome 不给通知权限,
-  真推送服务的收发要真机验(iPhone 主屏幕 / 安卓 Chrome,经中继)。
-- **iOS App 走推送转发服务**(阶段 3,2026-12-04;方案、接口、实现状态见 [mobile-push-plan.md](mobile-push-plan.md)):App 收不了 Web Push,
-  手机自己去转发服务(`push-relay/`,默认 `push.dobbylab.com`,可自建)注册拿一张票,连同推送密钥经 `/api/push { apns }` 交给电脑;电脑用推送密钥加密
-  同一份内容、用电脑身份签名,发到票里记的那个转发服务,由它转 APNs。锁屏上只有通用一句(转发服务的固定表),点开 App 才解密看到哪条线。
-  推什么、什么时候不推和网页一个口径(`notify.rs`),只是「发」分两支(`notify::Via`)。电脑端和转发服务已做,App 侧等 nsh。
+### Pairing links (v2)
 
-## 八、终端时间线协议(2026-11-06 晚定,取代第六节的「整屏同步」)
+Built in `gtree-ui/src/remote.rs` (`links`) and parsed in `mobile/prototype/remote/link.ts`; both sides have tests.
 
-**手机上看到的**:一条连续的终端,和电脑上 Claude Code 长得一样。底部实时区就是它此刻的屏幕(光标、菜单、spinner 原样,
-点一下弹键盘、快捷键条照旧);往上滑无缝进入历史区(原生列表,手指一动就响应,能一直滚到会话开头,按「你的每次提问」跳转)。
-叠加的原生交互不变:等你卡片 / 授权按钮、点图片看图、点路径看 diff、长按复制(历史区是原生文字,系统选中)、捏合缩放字号。
-另有可选的「对话视图」(按标签切换),不是默认。
+- App: `gtree://pair?k=<code>&v=2&h=<fingerprint>&lan=<ip:port>&ts=<ip:port>&relay=<relay host>` — the system camera opens the
+  app directly; a custom scheme never touches a server.
+- Web: `<page>#k=<code>&v=2&h=…&lan=…&ts=…&relay=…` (page = relay > LAN > Tailscale). Everything secret is after `#`, so it
+  never reaches a server log.
+- For an https relay only the host is sent; the phone derives the route token from the code (`routeToken`, same as
+  `tunnel::route_token`) and builds `https://<host>/c/<token>`.
+- Older link formats are still accepted. Addresses in a link are only hints; every connection still runs the code-authenticated
+  handshake, host signature and device signature.
 
-**数据模型**:一个会话 = 只追加的行序列,每行有固定编号。
-- **定稿行**:已经离开实时区、不会再变的行。每 256 行一块,块内容不变 → 有指纹(哈希),手机按指纹永久缓存。
-- **实时区**:当前屏幕,唯一会变的部分。
-- **目录**:总行数、各块指纹、锚点(你每次提问所在行号)。连上先发目录(很小),滚动条一开始就准。
+The desktop QR code defaults to the app link, with a toggle for the web link (for phones without the app). "Copy" gives the web
+link; the app also accepts it via "Paste connection link".
 
-**历史行从哪来(2026-11-06 实测已定)**:用户设置 `tui: fullscreen` 时 Claude Code 跑在备用屏里、回滚区没有历史;
-启动时加 `CLAUDE_CODE_NO_FLICKER=0` 就改成经典渲染(不进备用屏、不开鼠标上报),一轮几百行的回答全进回滚区,改尺寸 / `ctrl+o` / `/clear`
-都不清回滚(2.1.319)。gtree 起的终端曾一律带这个变量(2026-11-06),**2026-11-07 用户要求撤回、回到全屏模式**:经典渲染丢了
-全屏模式顶上「钉住当前问题、点击跳回」,电脑上天天在用。**现状**:shell 标签和经典渲染的会话,定稿行 = alacritty 回滚区的真实行;
-全屏模式的 Claude Code 会话在备用屏里,时间线停着,手机只看当前一屏。2026-11-07 的方案甲(开着远程访问时注入经典渲染)
-**2026-11-10 撤销:电脑上一律全屏,不再为手机改渲染**(经典渲染的旧输出按旧宽度硬切,拉宽窗口不重排,用户报过)。`init` 的 `pre_remote`
-字段留着兼容、恒为 false。手机上看 Claude Code 的完整历史改由「对话视图」负责(读会话 jsonl,按聊天气泡排版,todo B15),终端时间线退到第二个标签。
-当时否决的:②按会话记录(jsonl)排版历史(工作量大,和终端长得不一样 —— 2026-11-10 改为采用,见 B15);③gtree 自己在电脑终端上做问题导航后再一律注入(以后可再议)。
+### Route selection on the phone
 
-**实现(2026-11-06,`feat/mobile-timeline`)**:
-- 桌面 `gpui-term/src/timeline.rs`:另存一份只追加的定稿行(alacritty 没有滚出计数、回滚到顶后下标会挪,见 CLAUDE.md 那条坑);
-  软折行接回一行,手机按自己的宽度折;每终端 3 万行(只有 shell 的标签 5000 行),超了丢最老的整块,序号不变。
-  开着远程访问时所有内嵌终端每拍都收,不只手机正看着的。`shown_from`:屏幕变高时被拉回屏幕的行,手机在历史区藏起来。
-- 协议 `WS /api/tl/<tab>`(`gtree-remote/src/timeline.rs`):JSON(没上 MessagePack —— 按 CF 计费是按消息条数,不按字节,先不值得)。
-  会话逻辑 `gtree-ui/src/remote/tl.rs`:跟随时每 125ms 最多一条,安静后的第一下立刻发;不跟随时每秒一条 `more`。
-- 手机页(`term-web/src/timeline.ts`):**历史区不放进 nsh 的原生列表,而是和 xterm 放在同一个 WebView 里的同一个原生滚动容器**
-  (架构师决定:原生列表 + WebView 是两个滚动容器,「往上一滑无缝进历史」做不到;WKWebView 的 overflow 滚动就是 UIScrollView,
-  跟手、惯性都是系统的,历史是真文字,系统长按选中直接可用)。xterm 回滚设 0,只占底部一屏;历史按块虚拟化、量实际高度、
-  上方块高变化时补偿 scrollTop。块缓存在 app 侧(`remote/term.ts`):内存 + Storage(按总字数 200 万封顶,LRU)。
-- 实测(局域网,调试实例 + 模拟手机):3000 行历史接上即用,按块 / 按段补拉、手机接管尺寸、往上翻暂停、回到底部补齐都对;
-  一次全流程约 18KB;**按键到回显中位数 12ms**(原来 63ms)。iPhone 尺寸无头 Chrome 截图核对过颜色、宽字符、符号对齐。
-- 已知限制:同一拍同步(33–100ms)里「`clear` + 一模一样的输出」仍可能被当成没变(漏收);要精确得在 alacritty 解析前截字节认
-  `ESC[3J`(包一层 PTY 读),这轮没做。shell 标签清过回滚后不按文字去重(否则 `clear` 后再跑一遍 `git status` 整段丢)。
-- 没做 / 下一步:锚点跳转(按「你的每次提问」)的界面;历史区里的路径可点;重连时保持滚动位置(现在会回到底部);
-  nsh 真机 / 模拟器上的手感要真机确认(本机没装 nsh,这轮只测了网页)。
+Pure functions in `remote/route.ts` (`node remote/route.test.mjs`); the full handshake against a fake desktop runs in
+`node remote/route-race.test.mjs`.
 
-**终端尺寸归谁(2026-11-07 用户定,`feat/term-size-owner`)**:一个 PTY 只有一个尺寸。原来手机一打开终端页就接管尺寸,
-电脑上那块终端缩成手机大小的一小块(右边、下面空着,用户报过)。现在:
-- **默认是电脑的,手机看终端不影响电脑**。时间线 `init` / `live` 带 `own`(终端此刻是不是按这台手机的尺寸,默认 `false`):
-  手机按电脑的列 × 行显示,字号缩到正好铺满宽度;双指捏合放大(最多 4 倍,不改列数、不记字号),宽出去的横向平移,横屏自然更大;
-  输入照常,刚打过字时光标被挤出视野就横向滚过去。终端页顶上一条细条「按电脑的尺寸显示 · 用手机尺寸」。
-- **点「用手机尺寸」才接管**:页面报的尺寸带 `take`,只有开关开着(或电脑是老版本、消息里没有 `own`)才让电脑改。接管后电脑那块
-  按手机的行列居中画、四周留空、细框框住,顶上灰色细提示「手机正在用这个终端 · 点这里收回」(三语);标签名后缀「手机在操作」。
-- **收回**:电脑上点这个终端、在里面按键(⌘ 组合不算)、切到这个终端(焦点进来)、点提示条 → 立刻换回电脑的尺寸;手机那头 `own`
-  变回 `false`,开关自动关、提示「已换回电脑的尺寸」。手机关掉开关、锁屏 / 切后台(`host` 的 hidden)、断开、离开终端页 → 还给电脑,
-  回来**不自动要回**(`remote/term.ts` 放手时给页面发 `tl-own-off`,不然页面一重排又把尺寸要回去)。手机上输入不改尺寸。
-- **按终端分别算**(状态在每个 `Terminal` 里),手机只看 A 时 B 不受影响。**防抖**:换主人 / 手机改尺寸引起的改动两次之间至少 800ms,
-  第一次立刻生效,间隔里再来的到点按那时的目标改一次(来回抢只重画一次;到点目标回到当前尺寸就不改)。电脑自己窗口变大小不受限制。
-- `own` 按「尺寸归谁」算(`Terminal::phone_owner`),不按「终端此刻已经是手机的行列」:防抖等着的那一会儿按后者会短暂报 `false`,
-  手机以为被收回、把开关关掉(实测踩过)。电脑的居中 / 提示条按后者(`remote_active`),没真换过去之前不显示。
-- 和 `shown_from` 兼容:换尺寸照旧走 `apply_size`(alacritty 重排 + 时间线按文字重新定位),防抖只是让它少发生几次。
-- 实现:状态机 `gpui-term/src/size_owner.rs`(纯数据,单测);`Terminal::{remote_resize, remote_release, desktop_claim, phone_owner}`;
-  居中 `element.rs`(`TerminalView::remote_inset` 给提示条留位置);服务端 `gtree-ui/src/remote/tl.rs`;手机 `term-web/src/page.ts`
-  「尺寸归谁」一节 + `remote/term.ts`(`release` / `pause`,测试 `node remote/term-size.test.mjs`)。
-- 长期(待定):手机改成聊天视图(读 jsonl 原生排版),彻底不占终端尺寸,见 todo B13。
+- `planAttempts`: direct routes (LAN, Tailscale) start together; the relay starts `RELAY_DELAY_MS = 400` later (immediately if
+  it is the only route). An https page skips http routes.
+- The first route to finish "handshake + first `state` with a valid host signature" wins; the others are dropped. A single route
+  reporting "wrong code" doesn't count (a reassigned LAN IP may belong to someone else). If all fail, the reported reason is
+  chosen by priority: version > code > wrong computer > unreachable (`pickFailure`).
+- While on the relay, `probeDirect()` tries direct routes every 30 s and on returning to foreground; on success the phone
+  switches seamlessly: the new channel comes up, events / terminal / conversation re-subscribe on it (conversation resumes from its
+  cursor, terminal `init` marked `resume`, unchanged blocks and scroll position kept), then the old channel closes.
+- If the current channel drops, all routes are retried immediately, then with backoff 1, 2, 4, 8, 15 s. There is **one** connection
+  state: terminal and conversation pages never reconnect on their own.
+- Returning to foreground (app `lifecycle()` / web visibility): away ≥ 20 s → new channel; otherwise a 1.5 s liveness probe on the
+  current one. Answer buttons stay disabled until the link is confirmed (`source.linkOk`).
+- A thin banner shows "Direct · LAN", "Via relay", "Switched to direct"; when disconnected it shows the reason, and tapping it
+  shows a per-route diagnosis.
 
-**传输**(二进制 MessagePack + 压缩,一条消息里合批多项):
-- 行 = 文字 + 样式段(起始列、长度、调色板序号),不逐格传;256 行一块通常几 KB。
-- 手机 → `{t:"chunks", ids:[…]}` 要块(按滑动速度预取前方几块;猛甩先显示骨架);电脑回块。已缓存的不再要;重连只补新增块。
-- 实时区:**只在手机停在底部、能看到实时区时推**,只推变化的行,合批每秒最多 5–10 条;往上翻时暂停,只推「下面有 N 行新内容」;
-  App 在后台 / 锁屏不推(「等你」走推送,电脑直发,不经中继)。
-- 输入:手机按帧合并,一帧最多一条;滚动在历史区里完全本地,不发给电脑(只有停在实时区里、程序要鼠标滚轮时才发,也按帧合并)。
-- 心跳用 Cloudflare WebSocket 的自动应答,不唤醒中继、不计费。
-- 传输层抽象成接口:局域网 / Tailscale 直连优先、中继兜底;以后加 WebRTC 只换这一层。
+**Why a connection fails** (`remote/diagnose.ts`, `reasonOf`): after the second failure the phone probes `<base>/healthz` and
+maps the result to a plain reason — phone offline, computer unreachable, Tailscale off on the phone, relay unreachable, computer
+not connected to the relay (502 + `x-relay-tunnel-offline`), computer too slow (504), or up but encryption failed (200).
 
-**用量估算**(持续盯着看 1 小时:实时推送平均 3 条/秒、打字、翻历史 30 次):约 1.1 万条消息 ≈ 560 次中继请求(额度 10 万 / 天)、
-醒着 450 GB·秒(额度 13,000 / 天)。一天盯 8 小时 ≈ 请求 4.5%、时长 28%;直连时为 0。旧的整屏同步约是这个的 10 倍。
-(计费规则按 CF 文档整理,上线前在自己的中继上实测一小时、对 CF 后台用量核对。)
+### LAN discovery (mDNS / Bonjour)
 
-## 七、阶段
+- **Desktop**: while the LAN route is on, registers `_gtree._tcp` on the LAN interface (`gtree-remote/src/mdns.rs` →
+  `crates/gtree-dnssd`; system `dns_sd`, no extra permission). **Instance name = first 8 bytes (hex) of
+  `HMAC-SHA256(code, "gtree-mdns v1")`, TXT is just `v=1`** — no computer name, no code; only paired phones recognize it.
+  Re-registered when the code, route or address changes; done on a background thread. `GTREE_MDNS=0` disables it,
+  `GTREE_MDNS_LOCAL=1` makes it local-only (tests).
+- **Phone (app only)**: `Bonjour.browse` (dns_sd browse + resolve; does not need the multicast entitlement; `NSBonjourServices:
+  ["_gtree._tcp"]`). Browses only after a failed reconnect round (≤ once per 15 s), on foreground without a direct link (10 s),
+  and while on the relay (every 2 min). Accepts at most 4 private IPv4 addresses (`mdns.ts::routesFromFound`), adds them as hints
+  for the current round only. The web build skips this.
+- **Exposure**: someone on the LAN can see that a machine runs gtree remote access, its port, a 16-hex-digit tag and the
+  `<hostname>.local` SRV target (macOS already answers for that). They can't see the computer name, the code or any credential.
+  The tag is stable until the code changes, so the same machine is recognizable across networks — but the hostname already is.
+  Spoofing a tag only yields a route that fails the handshake. The phone never advertises anything.
+- **Tests**: shared vectors in `remote/mdns-vectors.json` (regenerate with
+  `GTREE_MDNS_VECTORS_OUT=<path> cargo test -p gtree-remote mdns::tests::固定向量`), `node remote/mdns.test.mjs`,
+  the discovery case in `route-race.test.mjs`, and `cargo test -p gtree-dnssd` (local register → browse → unregister).
 
-1. 原型定交互(进行中):等你卡片、全部、终端(xterm.js)、看图器、撞车、改动、语音派活。
-2. 局域网真连:桌面本地 API + 手机网页版,验证「手机上批授权、操作终端」。
-3. 中继 + 端到端加密 + 推送,对外可用。
-4. App 上架(iOS / Android),补推送、灵动岛、锁屏操作。
+## Pairing and device identity
 
-## 十、对话视图(2026-11-11 做完,todo B15)
+The connection code alone is not enough: every phone must also be allowed once on the desktop.
 
-手机上看 Claude Code 的**默认入口**:会话列表点进去是对话页,读电脑上的会话记录(jsonl)按聊天排版;原始终端退到右上角(中继下提示耗流量)。
-agent 在电脑上照常跑在终端里(全屏),手机的一切操作都是替你在终端里按键 —— 不另外托管 Claude、不多花 token、gtree 不夹在模型接口中间。
-过程中否掉的方向:另外托管 Claude(电脑终端就没了)、本机转发旁听拿逐字流(gtree 碰凭据)、打洞直连(太复杂,走中继)。
+- Code correct, device not yet allowed → `403 {"error":"device_pending"}`. The desktop shows "A new phone wants to connect:
+  <name> · via <LAN / Tailscale / relay>. Allow?" (expires after 2 min). Denied → `403 device_denied` (the same id won't prompt
+  again for 10 min). Global rate limit: at most 3 new prompts per 10 min, otherwise `403 device_limited`; at most 3 pending at once.
+- Allowed devices are stored in `~/.gtree/remote-devices.json` (mode 600) and **expire after 30 days unused**. Settings lists
+  them; removing one disconnects it immediately. Regenerating the code clears all devices.
+- **Device key**: each phone has an Ed25519 key — a non-extractable WebCrypto key in IndexedDB where supported, otherwise a seed
+  (`gtree.device.seed`) signed with noble; in the iOS app the seed lives in the keychain. Device id = first 16 bytes (hex) of
+  `SHA256("gtree-device-id" ‖ pubkey)`. The `hello` frame carries `key`, `sig`, `ns` with
+  `sig = Ed25519("gtree-device-sig v1" ‖ msg1 ‖ msg2 ‖ device)`; a bad signature closes the connection with `bad_signature`.
+  Older random ids are bound once to the new key so existing phones don't need to re-pair; after a 30-day grace period unsigned
+  phones get `phone_too_old`.
+- **Verification code** (to tell your phone from someone else holding the code): both sides independently compute
+  `SHA256("gtree-pair-check v2" ‖ k_conf ‖ msg1 ‖ msg2 ‖ Ns)` → first 4 bytes mod 10000. The phone's nonce is committed in msg1
+  as `Np = SHA256("gtree-sas-commit" ‖ Ns)` and revealed in `hello`, so a man in the middle can't choose values that collide.
+  Shown on the desktop prompt and on the phone's waiting page.
+- Code: desktop `gtree-remote/src/ident.rs`, `devices.rs`; phone `remote/ident.ts`, `device.ts`. Vectors:
+  `remote/ident-vectors.json` (`GTREE_IDENT_VECTORS_OUT=<path> cargo test -p gtree-remote ident::tests::固定向量`),
+  checked by `node remote/ident.test.mjs`.
+- Each device row has a "can start new tasks from this phone" switch (`Device::no_task`, on by default).
 
-**页面**(`mobile/prototype/pages/Chat.tsx`,演示 `?demo=1&screen=chat`):
-- 你的话在右边(它干活时插的话标出来;附图写「附了 N 张图片」);回答不套气泡、整段 Markdown(`TextView`,表格 / 代码块横滑);
-  连续的思考 / 工具调用折成一张「工作日志」卡(「做了 N 件事 · 想了 X 秒 · 用时 Y」),展开看每一步和输出前几行;
-  问你的选择题单独成卡(标出当时选了哪个 / 你自己写的);轮次分隔、打断、后台任务做完、「你离开期间」摘要。
-- 底部:状态条(在想 · N 秒 / 正在运行 xxx · N 秒 / 在等你处理授权,红);「模式」按钮 = ⇧Tab,显示的是读回来的当前模式;
-  「/ 命令」= 内置的 `/compact` `/clear` + 会话里的技能;附图;发送,干活时变成琥珀描边的「长按停下」(= Esc),这时发的话交给 Claude Code 排队。
-- 手机上**不做**:换模型(`/model` 会改全局默认)、带菜单的命令、开新会话、diff、子 agent 展开、回退 / 分叉 —— 要用就进终端或回电脑。
+## End-to-end encryption
 
-**数据和协议**(`WS /api/convo/<tab>?sid=&epoch=&off=`,消息定义见 `gtree-remote/src/convo.rs` 开头):
-- 内容:`gtree_core::convo` 按白名单解析会话记录(`api-request*` 请求原文、`toolUseResult` 里的整份文件不读、不出电脑);
-  工具输出只带前 6 行。状态:hook + 终端标题合起来(同侧栏),权限模式读屏幕状态栏。
-- 推送:接上时发最近 3 轮(`init`,从文件末尾往回找,几十 MB 的记录也只读末尾一段),之后每 250ms 看一次文件、新事件合成一条 `ev`;
-  往上翻发 `before`,回 `page`;`/clear` 换会话发 `reset` + 新 `init`;状态变了才发 `status`。断线重连带游标(会话 id、重写次数、读到哪),只补缺的。
-  只有手机正看着的对话才推内容,读文件在每个会话自己的后台线程里。
-- 发话:`say` → 电脑 `RootView::say_to_tab_with`(`views/say.rs`,委派、重启后接着做也走它):Claude Code 在跑、没停在授权 / 提问上、
-  输入框没有你在电脑上打了一半的字(暗淡的「建议下一句」不算)、开着括号粘贴才打;用户本人在它干活时发 = 排队。拒绝时手机气泡标「没送到 + 原因」,可重发。
-- 附图:手机选图(压到长边 2048)→ 按 96KB 一块经加密通道传(`img`,电脑看文件头认格式,上限 8MB)→ 存 `~/.gtree/uploads/<标签>/` →
-  发话时先把路径括号粘贴进去(Claude Code 认成 `[Image #n]`),再贴文字、回车。
+- Goal: the relay (and Cloudflare) can neither read nor impersonate; **the connection code is never sent over the network**.
+- One WebSocket per phone: `…/__e2e__` (`wss://<relay>/c/<route token>/__e2e__` or `ws://<addr>/__e2e__`). All API calls and
+  WebSockets are multiplexed inside it; the desktop decrypts and hands requests to the same handlers.
+- Handshake: phone sends `{X25519 pubkey P, nonce Np}`, desktop replies `{D, Nd}`. Both derive
+  `HKDF-SHA256(ikm = X25519(..), salt = SHA256("gtree-e2e-salt" ‖ code), info = "gtree-e2e v1" ‖ P ‖ D ‖ Np ‖ Nd)` → one data key
+  per direction + a confirmation key; each side sends `HMAC(confirm key, role ‖ transcript)`. Without the code nobody can derive
+  the keys; ephemeral keys give forward secrecy.
+- Frames: ChaCha20-Poly1305 with a 64-bit per-direction counter as nonce; out-of-order or replayed frames close the channel.
+  Inner JSON: `{t:"req",id,method,path,headers,body}` → `{t:"res",id,status,headers}` + `{t:"chunk",id,b}` + `{t:"end",id}`;
+  `{t:"wsopen",id,path}` / `{t:"ws",id,d}` / `{t:"wsclose",id}`. Device id and name go in the first frame after the handshake
+  (never in URLs).
+- **Plaintext `/api/*` is refused** on every route (`403 e2e_required`); only `/healthz` and static files remain.
+- Phone crypto: `@noble/curves`, `@noble/ciphers`, `@noble/hashes` (pure JS; works on plain-http LAN pages without `crypto.subtle`).
 
-**流量**:一小时一直在干活约 800–1000 条消息、一两百 KB(终端画面同步约 1.1 万条);手机在后台只推状态。
+**Priorities** (`gtree-remote/src/server/outq.rs`): high = WS frames inside the channel (terminal, events), device state, errors;
+low = HTTP responses, chunked at ≤ 32 KB, round-robin per request, at most 256 KB per round before reading input again. Opening a
+large image never delays terminal echo or answers.
 
-**端到端怎么测**(不碰真 HOME、不用真 Claude):`scripts/build-mobile-web.sh <目录>` → `scripts/e2e/convo.sh <目录>/gtree`
-(临时 HOME + 临时仓库起调试版、开远程、自动允许手机,标签里跑 `scripts/e2e/fakebin/claude`:会写会话记录、调 hook、画 `❯` 输入框和状态栏、
-把收到的按键 / 粘贴 / 图片记进 `fake.log`)→ `node scripts/e2e/phone.mjs <地址> <截图> <等待> '<步骤>'`(无头 Chrome + CDP 按 390×844 模拟手机,
-步骤有 `tap` / `long` / `type` / `file`(拦下文件选择框塞图)/ `shot` / `eval`)。2026-11-11 跑通:历史、发话、排队状态、整段回答、切模式、长按停下、附图、技能命令。
-没有端到端跑过的(只有单元测试):电脑输入框有草稿时拒绝、断线续传。
+**Protocol version**: after the handshake the phone sends `{t:"hello", device, name, proto, min}`; the desktop answers
+`{t:"state", …, proto, min}` (`e2e::PROTO` / `PROTO` in `e2e.ts`; currently 4: signed state, routes, merged handshake). A phone
+older than the desktop's `min` gets `phone_too_old` ("rescan to open the latest page"); a desktop older than the phone's `min`
+makes the phone stop retrying and ask you to upgrade gtree. Bump `PROTO` when a frame or API meaning changes; bump
+`MIN_PEER_PROTO` only when the other side must be new. Added fields need neither.
+
+**Merged handshake** (proto 4): `state` = `{t:"state", state, proto, min, check?, host?, routes?, hello?, agents?, asig?}`.
+`routes` (`[{kind, base}]`) is included **only once the device is allowed**. `hello` and an `agents` snapshot ride along, and the
+events socket is opened with `?have=<asig>` so the same snapshot isn't pushed twice. Connecting takes 2 round trips.
+
+### Relay-hosted phone page
+
+On a shared relay, letting each desktop serve the page through its tunnel under the same origin would let anyone serve a
+malicious page and read other phones' stored secrets. So:
+
+- The relay serves **one fixed build** at its root (`scripts/sync-page.sh <gtree repo>` in the relay repo runs this repo's
+  `build-mobile-web.sh`), with CSP headers.
+- `/c/<token>/__e2e__` and `/c/<token>/healthz` are forwarded to the desktop; other `GET /c/<token>/…` redirect to `/?r=<token>`
+  (old QR codes and home-screen icons keep working); everything else is 404.
+- The desktop (`tunnel.rs`) reads the relay's `/healthz` `pages` field; if ≥ 1 its QR is
+  `https://<relay>/?r=<route token>#k=<code>` (`tunnel::hosted_page_url`) and only `/healthz` and `/__e2e__` are forwarded to the
+  local server. Older self-hosted relays keep the old `/c/<token>/#k=…` format and settings suggest updating.
+- On LAN / Tailscale the desktop serves the page itself.
+
+## Desktop API (inside the encrypted channel)
+
+JSON; times are unix seconds.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/hello` | `{ name, version, lang }` (folded into `state` for proto 4) |
+| `GET /api/agents` | Projects / worktrees / agents: `id` (session id), `tab`, `agent`, `phase` (`idle` / `working` / `tool` / `waiting` / `error`), `detail`, `prompt`, `updated_at`, `waiting?: { kind: "permission"/"question"/"idle", text, command?, options?, fp? }`; plus `delegates[]`, `starters[]`, per-worktree `main` / `active_at` |
+| `WS /api/events` | Pushes `{ t: "agents", … }` on change; 15 s ping |
+| `POST /api/answer` | `{ tab, key, fp }`: presses an option key (`"1"`…`"9"` / `"esc"`) in that terminal. Number keys must echo `waiting.fp`; the desktop re-reads the screen and answers `409 prompt_changed` if it differs, `400 missing_fp` if absent, `409 not_embedded` for non-gtree terminals |
+| `POST /api/delegate` | `{ id, approve }` for a delegation card; `409 gone` if already handled elsewhere |
+| `POST /api/task` | `{ path, agent, prompt, rid }` → `{ tab }`: start a new task (see below) |
+| `WS /api/tl/<tab>` | Terminal timeline |
+| `WS /api/convo/<tab>?sid=&epoch=&off=` | Conversation view |
+| `GET /api/changes?path=<worktree>` | Changed files `[{ path, status, added, removed, binary, image }]` |
+| `GET /api/diff?path=&file=` | Single-file diff hunks |
+| `GET /api/image?path=&file=&rev=old\|new&w=<px>` | Image, downscaled to `w` |
+
+Notes:
+
+- `waiting.kind = "idle"` (turn finished) shows as "done" in **All**, not in the **Waiting** stack.
+- **Prompt options are read from the terminal screen** (`gtree_core::cc_prompt`, enriched in `gtree-ui/src/remote/prompt.rs`):
+  real option numbers and labels, the question, a `detail` block, `truncated`, and a fingerprint `fp`. If the screen isn't
+  recognized there are no options and the phone offers only "Answer in terminal". The phone maps option 1 → "Allow", options
+  starting with "No" → "Deny", "always allow" → "Always allow this kind" (with the original text as scope; not offered for
+  high-risk commands). Mapping on the phone: `remote/map.ts` (`node remote/map.test.mjs`).
+- **Delegation cards**: another agent asking through gtree to open a tab / send / interrupt / ask you. They join the Waiting queue
+  (id `d:<id>`) with only Deny / Approve; unverified ones are amber and need a long press; "always allow this project" is
+  desktop-only. Approval runs the same `rpc_decide` as on the desktop with all guardrails, and takes effect once.
+- **Starting a task from the phone** (`api_task`, `RootView::remote_start_task`): `path` must be exactly a worktree of an open
+  project; the agent must be installed and delegatable. It runs the same code as ⌘T-with-a-prompt on the desktop, including
+  answering Claude Code's "trust this folder" prompt. `rid` makes retries idempotent. Errors: `403 task_disabled`,
+  `404 no_worktree`, `422 no_agent` / `bad_prompt`, `501` (desktop too old), `503 failed`. The phone UI
+  (`pages/NewTask.tsx`, default line picked by `newtask.ts::pickDefault`) avoids worktrees with a busy agent and shows an amber
+  warning if you pick one anyway.
+
+## Terminal
+
+### Terminal timeline
+
+The phone shows one continuous terminal identical to the desktop: the bottom **live area** is the current screen (cursor, menus,
+spinners; tap for keyboard), and scrolling up flows seamlessly into **history**.
+
+- Data model: a session is an append-only sequence of numbered lines. Finalized lines are grouped 256 per block; a block never
+  changes, so it has a fingerprint and the phone caches it forever. A small directory (line count, block fingerprints, anchors)
+  is sent first so the scrollbar is right immediately.
+- Desktop (`gpui-term/src/timeline.rs`): keeps its own append-only copy of finalized lines (alacritty has no scrolled-out counter
+  and its indices shift once scrollback is full), re-joins soft-wrapped lines so the phone re-wraps at its width; 30k lines per
+  terminal (5k for shell-only tabs), dropping whole old blocks. While remote access is on, every embedded terminal is collected.
+  `shown_from` tells the phone which history lines are currently pulled back onto a taller screen so they aren't shown twice.
+- Protocol: `WS /api/tl/<tab>` (`gtree-remote/src/timeline.rs`, session logic `gtree-ui/src/remote/tl.rs`), JSON. While following:
+  at most one message per 125 ms, the first change after quiet goes out immediately; when scrolled up, a `more` count once a
+  second. Input is coalesced per frame; history scrolling is entirely local.
+- Phone (`term-web/src/timeline.ts`): history and xterm share **one native scroll container in the same WebView** (two scroll
+  containers can't hand off a swipe). xterm has zero scrollback and occupies the bottom screen; history is virtualized by block.
+  Block cache (`remote/term.ts`): memory + Storage, LRU capped at 2M characters.
+- Full-screen Claude Code runs in the alternate screen and leaves no scrollback, so for it the timeline shows only the current
+  screen — use the conversation view for full history. gtree does not change Claude Code's rendering mode for the phone.
+- Known limits: `clear` followed by identical output within one sync tick may be missed; scroll position resets to the bottom on
+  reconnect.
+- Measured on LAN: key-to-echo median 12 ms.
+
+### Terminal size ownership
+
+- **Default: the desktop owns the size.** `init` / `live` carry `own` (default `false`). The phone shows the desktop's columns ×
+  rows scaled to its width; pinch zooms up to 4× with horizontal panning. A thin bar says "Shown at computer size · Use phone size".
+- **"Use phone size"** sends sizes with `take`; only then does the desktop resize. The desktop draws the terminal centered at the
+  phone's size with a frame and a bar "Phone is using this terminal · click to take back"; the tab gets a "phone" suffix.
+- **Taking back**: clicking, typing (⌘ shortcuts excluded) or focusing that terminal on the desktop, or clicking the bar. On the
+  phone, turning the switch off, locking / backgrounding, disconnecting or leaving the page releases it; it is not reclaimed
+  automatically.
+- Per terminal; changes are debounced (≥ 800 ms between owner-driven resizes). `own` is computed from ownership
+  (`Terminal::phone_owner`), not from the current grid size.
+- Code: state machine `gpui-term/src/size_owner.rs`; `Terminal::{remote_resize, remote_release, desktop_claim, phone_owner}`;
+  phone `term-web/src/page.ts` + `remote/term.ts` (`node remote/term-size.test.mjs`).
+
+### Keys bar
+
+Above the keyboard: Esc, Tab, ⇧Tab (labelled "mode": sends `ESC [ Z`, cycling Claude Code's permission modes), arrows, Ctrl,
+^C, ↩. ↩ and ^C sit at the far right; ^C needs a long press while an agent is working. Buttons call `preventDefault` so they
+never steal focus.
+
+## Conversation view
+
+The default way to view Claude Code on the phone (`mobile/prototype/pages/Chat.tsx`, demo `?demo=1&screen=chat`). The agent keeps
+running in the desktop terminal; everything the phone does is typing into that terminal for you — no extra Claude hosting, no extra
+tokens, gtree never sits between Claude Code and the model API.
+
+- Layout: your messages on the right; answers as full Markdown; consecutive thinking / tool calls fold into one "work log" card;
+  multiple-choice questions as their own card; turn separators, interruptions, background-task completions.
+- Bottom: status line (thinking · N s / running X · N s / waiting for permission), "Mode" (= ⇧Tab, showing the mode read from the
+  status bar), "/ commands" (`/compact`, `/clear` + the session's skills), image attach, Send — which becomes "hold to stop"
+  (= Esc) while working; messages sent then are queued by Claude Code.
+- Not on the phone: switching model (`/model` changes the global default), menu commands, new sessions, diffs, sub-agents,
+  rewind / fork.
+- Data: `gtree_core::convo` parses the session log with an allowlist (raw API requests and full file contents in tool results are
+  never read or sent); tool output is limited to 6 lines. Protocol (`gtree-remote/src/convo.rs`): `init` with the last 3 turns
+  (read from the end of the file), then `ev` batches every 250 ms, `before` / `page` for older history, `reset` on `/clear`,
+  `status` on change. Reconnects resume from a cursor (session id, rewrite count, offset). Only the conversation currently being
+  viewed is streamed. A freshly started tab with no log yet answers `{t:"starting"}` and attaches when the log appears.
+- Sending (`say`) goes through `RootView::say_to_tab_with` (`views/say.rs`): only when Claude Code is running, not on a prompt, and
+  the input box holds no half-typed text of yours (the dim suggestion doesn't count). Rejections show "not delivered + reason".
+- Images: resized to 2048 px long edge, sent in 96 KB chunks (`img`, ≤ 8 MB, format sniffed), saved under
+  `~/.gtree/uploads/<tab>/`, then bracket-pasted as a path so Claude Code attaches it as `[Image #n]`.
+
+## Push notifications
+
+- **What**: an agent starts waiting for permission / asks a question, or a delegation card needs approval. Not "turn finished".
+  Each (card, wait start) is pushed once; nothing already waiting at startup; nothing while the phone is visibly on the Waiting page
+  (the phone reports `{t:"vis",v:false}` when backgrounded; 45 s without requests also counts as away).
+- **Content**: only a title ("<worktree> is waiting for permission / has a question", "A delegation needs approval"), a fixed
+  "Tap for details" and the card id. **Commands, question text and delegation bodies never go into a push** (they would show on the
+  lock screen) — `gtree_remote::notify::payload`. Tapping opens that exact card.
+- **Web Push**: the desktop signs with its own VAPID key, encrypts with the phone's keys and posts directly to Apple / Google /
+  Mozilla — **not through the relay**. Browsers only allow push over https, so it needs the relay page; on iPhone only for a page
+  added to the Home Screen (iOS 16.4+). Toggle on the phone (Settings → Push); the desktop's device list shows "push on" and can
+  stop it.
+- **iOS app**: apps can't receive Web Push. The phone registers with a push forwarding service (`push-relay/`, default
+  `push.dobbylab.com`, self-hostable; see its README) to get a ticket and hands ticket + push key to the desktop via
+  `/api/push { apns }`. The desktop encrypts the same payload, signs it with its host identity and sends it to the forwarding
+  service, which relays it to APNs. The lock screen shows only a generic sentence; the app decrypts the details. Same rules as
+  Web Push (`notify.rs`); only the transport differs (`notify::Via`). A self-hosted forwarding service is only useful for an app
+  you sign yourself (your bundle id + your APNs key).
+
+## iOS app
+
+Why an app: a web page opened from `http://<LAN IP>:<port>` stores its keys per origin, so an IP change or cleared Safari data
+loses the pairing, and a fixed https page can't reach plain-http LAN addresses (mixed content). The app pairs once and remembers.
+
+Phases:
+
+0. Installable app: `gtree://pair` pairing via the system camera, foreground / background handling with nsh `lifecycle()`
+   (both app and web go through `Remote.resume`), local-network usage description, bundle id `com.dobbylab.gtree`. — done
+1. Multiple routes at once + automatic route choice (above). — done
+1b. Start new tasks from the phone (above). — done
+1c. Interaction and performance — done: a cached `/api/agents` snapshot per desktop (`remote/snapshot.ts`) is drawn instantly
+   on open, marked as stale, with answer buttons disabled until connected; answer delivery feedback ("sending…" → "delivered");
+   Claude Code opens in the conversation view; the web build lazy-loads the terminal page (`pages/lazy.tsx`).
+2. Native shell — keychain and LAN discovery done, Universal Links prepared:
+   - The app's Rust module: `nsh.json` `"rust": "native"`, crate `mobile/prototype/native` (`gtree/native` exports `Keychain`,
+     `Bonjour`). The web build links it as wasm with `available() == false`, so TS falls back automatically.
+   - **Keychain**: connection config (`gtree.remote`), legacy device id (`gtree.device`) and the device key seed
+     (`gtree.device.seed`) are stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synced to iCloud; they survive
+     deleting and reinstalling the app (no re-pairing). On first launch after upgrade they are migrated from Storage
+     (write → read back → compare → only then delete). If the keychain can't be read, Storage is used. Rules are pure functions in
+     `remote/secure.ts` (`node remote/secure.test.mjs`), wiring in `remote/secret.ts`. To forget a computer completely use
+     Settings → "Disconnect this computer".
+   - **Universal Links** (not enabled): the app already accepts `https://<site>/pair#k=…&v=2&h=…` (`link.ts`, same parameters as
+     `gtree://pair`, all after `#`), but nsh's `SceneDelegate` doesn't forward `NSUserActivityTypeBrowsingWeb` yet. The AASA file
+     would match only `/pair`. The connection code must stay after `#` and never move into the path or query (it would end up in
+     access logs, history and `Referer`).
+3. Push via the forwarding service — desktop and service done, app side pending nsh support.
+4. App Store release (Face ID for high-risk approvals, Live Activities) — not started.
+
+### Building
+
+```bash
+# nsh source for the app's Rust module (writes mobile/prototype/.cargo/config.toml, not committed)
+scripts/mobile-native-setup.sh [nsh repo]          # or set NSH_SRC / NSH
+
+# Web build → mobile/prototype/dist-web/gtree/ (needs the nsh CLI; Homebrew llvm is used for the wasm target)
+NSH=<path to nsh> scripts/build-mobile-web.sh [out dir]
+
+# iOS simulator build → mobile/prototype/dist-ios (stable toolchain with aarch64-apple-ios-sim)
+NSH=<path to nsh> scripts/build-mobile-ios.sh [out dir]
+xcrun simctl install <device> <out dir>/gtree.app && xcrun simctl launch <device> com.dobbylab.gtree
+```
+
+- `build-mobile-ios.sh` links `application-identifier` / `keychain-access-groups` into the binary's `__TEXT,__entitlements`
+  section so the keychain works in the simulator (without it the app falls back to Storage, by design).
+- `xcrun simctl launch --stdout=<file>` shows `console.log`. Don't put that file under `/tmp`: the simulator maps `/tmp` into the
+  device's own `data/tmp`.
+- The web build's CSP needs `'unsafe-inline'`, `blob:` and `'wasm-unsafe-eval'` (the nsh runtime builds an import map in a
+  same-origin iframe); test CSP changes in a real browser console, not just with `curl`.
+- `scripts/bundle-macos.sh` packages the web build into `Contents/Resources/mobile-web` (with precompressed `.br` / `.gz`); the
+  web page and the desktop binary must come from the same commit.
+
+## UX rules
+
+1. **Open to what needs you**: the home screen is **Waiting**, ending in a clear "all done".
+2. **One thing at a time, one tap**: main actions in the thumb zone; button text is the outcome ("Allow", not "OK").
+3. **Dangerous actions need an explicit tap**; swipes only for "later / skip".
+4. **No implementation words** (hook, PTY, jsonl…).
+5. **Four colour meanings** (same as desktop): red = needs you, amber = risky, teal = AI working, green = git additions only;
+   everything else grey; no purple / indigo; at most one filled element per row.
+6. Every tap gives instant feedback; every wait shows progress.
+7. Animations follow the finger and can be interrupted; Reduce Motion switches to fades.
+8. Variable-length blocks have a maximum size and scroll or collapse.
+9. Disconnects aren't scary: auto-reconnect on return, a thin banner, no dialogs.
+10. Check light / dark, portrait / landscape, large text. In landscape (height < 520) Waiting cards go side by side so the command
+    isn't squeezed out by the answer buttons.
+
+**Preventing mistakes**:
+
+- Risk levels: deleting, pushing, installing dependencies, changing CI → amber card with a plain-language sentence, no "always
+  allow", long-press to allow. "Always allow" states its exact scope and never allows by command prefix.
+- A new card ignores taps for its first 0.5 s; "Allow" shows "Allowed · Undo" for about 2 s before it is sent.
+- Same button layout everywhere: full-width "Allow" at the bottom, "Deny / Always allow" above it, scope as small text below.
+- Irreversible actions (disconnect, forget) expand an inline confirmation with consequences; no modal.
+- Tapping a notification opens that card, not the top of the stack.
+
+**Terminal**: long-press to select and copy (fallback "select text" sheet); IME composition is not sent until committed; paths
+are tappable (file → preview / diff, image → viewer).
+
+**Image viewer**: zoom from the tap point, drag down to dismiss, pinch and double-tap zoom, swipe between images, checkerboard
+for transparency, before / after comparison (slider / overlay / side by side) on changed images.
+
+## Testing
+
+Every feature goes through: a product-perspective review of the design, an architecture check against the decisions above, a real
+run, and a pass over the UX rules.
+
+- Unit tests (phone): `node mobile/prototype/remote/<name>.test.mjs` (route, route-race, link, diagnose, map, ident, mdns, secure,
+  snapshot, term-size, e2e) and `node mobile/prototype/newtask.test.mjs`. Modules that import i18n pull in nsh; tests stub it.
+- Demo screens without a desktop: `?demo=1&screen=<name>` (onboarding, pairing, switching computer, `remote:<route>`,
+  `reconnect:<reason>`, `long`, `empty`, `stale`, `chat` …; see `previewScreen` in `remote/boot.ts`).
+- **End to end without your real HOME or a real Claude**:
+  `scripts/build-mobile-web.sh <dir>` → `scripts/e2e/convo.sh <dir>/gtree` (temporary HOME and repo, debug build with remote access
+  on, phones auto-allowed, the tab runs `scripts/e2e/fakebin/claude`, which writes a session log, calls hooks, draws the prompt and
+  status bar and logs received keys / pastes / images to `fake.log`) → `node scripts/e2e/phone.mjs <url> <screenshot> <wait>
+  '<steps>'` (headless Chrome over CDP emulating 390×844; steps `tap` / `long` / `type` / `file` / `shot` / `eval`). Set
+  `PHONE_LANG=ja-JP` to change the phone's system language.
+- Browser testing: emulate the viewport with CDP `Emulation.setDeviceMetricsOverride` (not `--window-size`); use a fresh profile
+  after rebuilding (service worker cache), but note each new profile is a new phone and too many hit `device_limited`.
+- Debug env vars: `GTREE_REMOTE=1` (enable remote in a debug build, use with a temporary HOME), `GTREE_REMOTE_ROUTES=lan,relay`
+  (override routes), `GTREE_DEBUG_ALLOW_DEVICES=1` (auto-allow phones and log the web and app links), `GTREE_DEBUG_PANES` commands
+  `remote:<lan,relay>` (change routes while running), `termsize`, `claim:<n>`; `GTREE_DEBUG_OLD_POLL=1` (old polling intervals,
+  for latency comparisons).
+- iOS: run at least once in the simulator; gestures, keyboard and performance count as done only after a real-device check.
+
+## Known limitations
+
+- Timeline: no jump-to-prompt UI yet, paths in history aren't tappable, scroll position resets on reconnect.
+- Conversation view: "desktop input has a draft" rejection and resume-after-disconnect are covered by unit tests only.
+- Not yet verified on a real device: local-network permission prompt, keychain under device signing, Universal Links, app push.
+- nsh gaps that need host-side native code: remote push, Live Activities, Face ID, Universal Link delivery; on iOS the WKWebView
+  input accessory bar can't be hidden yet.

@@ -1,293 +1,144 @@
-# 通用 Agent 集成框架设计
+# Agent provider framework
 
-> 目标：让 gtree 支持任意 AI Agent（Claude Code / Codex / Antigravity / 未来更多），新增一个 agent 只需少量代码。
+> 中文版: [agent-provider-framework.zh-CN.md](agent-provider-framework.zh-CN.md)
 
-## 当前痛点
+gtree supports several CLI coding agents — Claude Code, Codex and Antigravity today — through one framework, so adding
+another agent takes a small amount of code. There are two layers:
 
-| 问题 | 现状 |
-|------|------|
-| 硬编码枚举 | `agent_args.rs` 的 `Agent` 只有 Claude/Codex |
-| 重复代码 | `claude_integration.rs` 和 `codex_integration.rs` 结构相似但各自维护 |
-| 到处分支 | `ai_terminal.rs`、`agent.rs` 里根据 agent 类型做 match |
-| UI 分散 | 设置面板、子命令都要为每个 agent 单独写 |
+| Layer | Crate / file | Concern |
+|---|---|---|
+| `AgentProvider` | `crates/gtree-ui/src/agent_providers/` | Launching, resuming, terminal titles, settings, install / connect |
+| `HookAdapter` | `crates/gtree-core/src/hook_adapter.rs` | Each agent's hook JSON wire format ↔ gtree's internal events and replies |
 
-## 目标架构
+## AgentProvider
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    Agent Registry (全局)                     │
-├─────────────────────────────────────────────────────────────┤
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐    │
-│  │  Claude  │  │  Codex   │  │Antigravity│  │   ...    │    │
-│  │ Provider │  │ Provider │  │ Provider │  │ Provider │    │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘    │
-└───────┼─────────────┼─────────────┼─────────────┼──────────┘
-        │             │             │             │
-        └─────────────┴─────────────┴─────────────┘
-                          │
-                    ┌─────┴─────┐
-                    │ 统一 trait │  AgentProvider
-                    └─────┬─────┘
-                          │
-        ┌─────────────────┼─────────────────┐
-        ▼                 ▼                 ▼
-   启动终端          hook 集成           MCP 注册
-  spawn_*()     install/uninstall    mcp add/remove
-```
-
-## 核心 trait 设计
-
-```rust
-/// 一个 Agent 的完整集成能力
-trait AgentProvider: Send + Sync + 'static {
-    /// 唯一标识（存盘、配置、命令行参数都用这个）
-    fn id(&self) -> &'static str;
-    
-    /// 显示名称（UI 上展示）
-    fn name(&self) -> &'static str;
-    
-    /// 命令行工具名（用于 PATH 查找）
-    fn binary_name(&self) -> &'static str;
-    
-    /// 启动命令模板
-    fn spawn_command(&self, ctx: SpawnContext) -> (String, Vec<String>);
-    
-    /// 是否安装/可检测到
-    fn is_detected(&self) -> bool;
-    
-    /// Hook 集成（可选，如 Codex/Claude）
-    fn hook_integration(&self) -> Option<Box<dyn HookIntegration>>;
-    
-    /// MCP 服务名（注册 gtree mcp 时用）
-    fn mcp_name(&self) -> &'static str;
-    
-    /// 终端标题解析状态
-    fn parse_title_phase(&self, title: &str) -> Option<AgentPhase>;
-    
-    /// 从历史续接会话的命令
-    fn resume_command(&self, session_id: &str) -> (String, Vec<String>);
-}
-
-struct SpawnContext {
-    cwd: &Path,
-    resume: Option<&str>,      // 续接会话
-    prompt: Option<&str>,      // 首条消息
-    extra_args: String,        // 用户配置的额外参数
-}
-```
-
-## 数据驱动配置
-
-每个 Agent 只需提供一份**声明式配置**，不用写重复代码：
+Implement the trait and register it in `init_registry()`; the start page, the `+` menu, the ⌘T picker, Settings (launch
+arguments, connect / install rows), session restore, delegation, handoff and full uninstall all pick it up.
 
 ```rust
 // crates/gtree-ui/src/agent_providers/mod.rs
-
-lazy_static! {
-    static ref AGENT_PROVIDERS: Vec<Box<dyn AgentProvider>> = vec![
-        Box::new(ClaudeProvider),
-        Box::new(CodexProvider), 
-        Box::new(AntigravityProvider::new()), // 新 agent 只需加这一行
-    ];
-}
-
-// Claude 的配置
-struct ClaudeProvider;
-impl AgentProvider for ClaudeProvider {
-    fn id(&self) -> &'static str { "claude" }
-    fn name(&self) -> &'static str { "Claude Code" }
-    fn binary_name(&self) -> &'static str { "claude" }
-    
-    fn spawn_command(&self, ctx: SpawnContext) -> (String, Vec<String>) {
-        // 原有的 shell_command 逻辑
-    }
-    
-    fn hook_integration(&self) -> Option<Box<dyn HookIntegration>> {
-        Some(Box::new(ClaudeHookIntegration))
-    }
-    
-    fn parse_title_phase(&self, title: &str) -> Option<AgentPhase> {
-        // 原有的 claude_phase 逻辑
-    }
-}
-
-// Antigravity 的配置（新增）
-struct AntigravityProvider;
-impl AgentProvider for AntigravityProvider {
-    fn id(&self) -> &'static str { "antigravity" }
-    fn name(&self) -> &'static str { "Antigravity" }
-    fn binary_name(&self) -> &'static str { "agy" }
-    
-    fn spawn_command(&self, ctx: SpawnContext) -> (String, Vec<String>) {
-        let shell = std::env::var("SHELL").unwrap_or_else(|| "/bin/zsh".into());
-        let bin = self.find_binary()?;
-        let extra = ctx.extra_args;
-        let first = ctx.prompt.map(|p| format!(" -p {}", quote(p))).unwrap_or_default();
-        (
-            shell.clone(),
-            vec!["-lic".into(), format!("{bin}{extra}{first}; exec {shell} -l")],
-        )
-    }
-    
-    // ... 其他方法
+pub fn init_registry() -> &'static AgentRegistry {
+    REGISTRY.get_or_init(|| {
+        let mut registry = AgentRegistry::new();
+        registry.register(Box::new(ClaudeProvider));
+        registry.register(Box::new(CodexProvider));
+        registry.register(Box::new(AntigravityProvider));
+        registry
+    })
 }
 ```
 
-## Hook 集成的统一抽象
+Required methods:
 
-```rust
-/// Hook 集成的统一接口
-trait HookIntegration: Send + Sync {
-    /// 配置文件路径
-    fn config_path(&self, home: &Path) -> PathBuf;
-    
-    /// 读取当前 hooks 配置
-    fn read_hooks(&self, path: &Path) -> Result<HooksConfig, String>;
-    
-    /// 写入 hooks 配置
-    fn write_hooks(&self, path: &Path, cfg: &HooksConfig) -> Result<(), String>;
-    
-    /// 生成 hook 脚本内容
-    fn hook_script(&self, script: HookScript, exe: &str) -> String;
-    
-    /// 需要注册的事件列表
-    fn hook_events(&self) -> &[HookEventSpec];
-    
-    /// 是否需要「信任」机制（Codex 需要，Claude 不需要）
-    fn needs_trust(&self) -> bool;
-    
-    /// 计算信任哈希（如果需要）
-    fn trust_hash(&self, event: &str, command: &str) -> Option<String>;
-}
+| Method | Purpose |
+|---|---|
+| `id()` | Stable id used in storage, config and the CLI (`"claude"`, `"codex"`, `"antigravity"`) |
+| `name()` | Display name (`"Claude Code"`, …) |
+| `binary_name()` | Executable name looked up on `PATH` |
+| `args_prefs_key()` | Settings key for the user's extra launch arguments (e.g. `"claude_args"`) |
+| `spawn_command(SpawnContext)` | Program + args for a new session |
+| `resume_command(session_id, extra_args)` | Program + args to resume a session |
+| `is_detected()` / `find_binary()` | Installed? Where? (may run on a background thread) |
+| `parse_title_phase(title)` | Agent state from the terminal title, or `None` |
 
-// Claude 和 Codex 分别实现这个 trait
-struct ClaudeHookIntegration;
-struct CodexHookIntegration;
-```
+`SpawnContext` carries `cwd`, `resume`, `prompt` (first message, used by the Inbox and delegation), `extra_args` (from
+Settings; empty when delegated) and `delegate_depth`.
 
-## 迁移计划：从当前代码到通用框架
+Optional methods (with defaults):
 
-### Phase 1: 提取公共逻辑（不破坏现有功能）
+| Method | Purpose |
+|---|---|
+| `short_name()`, `icon()`, `brand_color()` | Presentation |
+| `always_visible()` | Show in menus even if not found on `PATH` (Claude Code) |
+| `before_spawn(cwd)` | Preparation hook (Codex pre-trusts the project directory) |
+| `delegated_command(prompt, depth)` | Launch for delegation; exports `GTREE_DELEGATE_DEPTH`, no user launch arguments |
+| `parse_title_topic(title)` | The topic part of the title |
+| `title_reports_session()` | Whether the title shows if the agent is running and what it's on (true only for Claude Code). If false, tab names come from hook prompts / resumed session titles, and a tab without state counts as "open, idle" rather than a plain shell |
+| `continue_command(extra_args)` | "Continue the most recent conversation in this directory" when no session id is known (e.g. `agy --continue`) |
+| `prompt_log(workspace)` | The agent's own prompt history `(unix ms, session id)`, used by session restore to recover session ids hooks didn't report |
+| `supports_resume()`, `supports_delegation()` | Capabilities |
+| `args_placeholder()` | Placeholder for the launch-arguments field |
+| `uses_claude_prompt_box()` | Use Claude Code's prompt-box parsing when typing on the user's behalf |
+| `install_guide()` | Official install command + docs URL; Settings offers to run it visibly in the embedded terminal |
+| `integration()` | Hook / MCP integration (see below) |
+| `exec_argv(prompt)` | argv to `exec` the agent in place (`gtree handoff` when the app isn't open) |
+| `availability(ctx)` | Installed / signed in / quota, for the handoff decision card. Background thread only; slow checks cached 60 s (`availability_cached`) |
 
-1. **新建 `gtree-ui/src/agent_provider/mod.rs`**
-   - 定义 `AgentProvider` trait
-   - 实现 `AgentRegistry`（全局单例）
+Rendering never scans the disk: detection results are cached in a global (`ProviderDetectState`) refreshed in the
+background.
 
-2. **将现有 Claude/Codex 包装成 Provider**
-   ```rust
-   // 保留现有代码，只做适配层
-   pub struct LegacyClaudeProvider;
-   impl AgentProvider for LegacyClaudeProvider {
-       fn spawn_command(&self, ctx: SpawnContext) -> (String, Vec<String>) {
-           // 直接调用现有的 shell_command()
-           shell_command(ctx.resume, ctx.prompt)
-       }
-       // ... 其他方法同理
-   }
-   ```
+### AgentIntegration
 
-3. **替换硬编码分支**
-   - `ai_terminal.rs`：用 `AgentRegistry::get(id).spawn_command()` 替换 match
-   - `agent_args.rs`：用动态列表替换 `Agent` enum
+`integration()` returns an `AgentIntegration` with `status`, `install(with_mcp)`, `uninstall(with_mcp)` and
+`auto_upgrade`. Implementing it wires up:
 
-### Phase 2: 接入 Antigravity
+- the agent's own row in Settings → Agents (connect / disconnect / repair) — installed only when the user clicks **that**
+  row, never as a side effect of connecting another agent;
+- `gtree install-agent <id> [--no-mcp]` / `gtree uninstall-agent <id> [--no-mcp]` (plus shortcuts such as
+  `install-claude`, `install-codex`, `install-antigravity`);
+- automatic upgrade of outdated scripts on startup of the release build;
+- full uninstall of gtree, which iterates every provider.
 
-1. **实现 `AntigravityProvider`**
-   ```rust
-   struct AntigravityProvider;
-   impl AgentProvider for AntigravityProvider {
-       // ... 实现 trait 方法
-   }
-   ```
+Rules every integration must follow:
 
-2. **调研 Antigravity 的 hook 机制**
-   - 如果不支持 hooks：Phase 1 即可，标题识别足够
-   - 如果支持 hooks：实现 `AntigravityHookIntegration`
+- Generate hook scripts with `crate::hook_kit`: whatever happens (gtree missing, too old, crashing, hanging, bad output),
+  the agent receives a valid pass-through response for that agent and event; exit code is always 0 and stderr stays quiet.
+- Only add / remove gtree's own entries, identified by the full script path. Refuse to modify a config file that isn't
+  valid JSON.
+- Remember which entries were installed. An entry that was installed but is now missing was removed by the user:
+  `status` doesn't report it as missing, and repair / upgrade don't add it back. Only a fresh install adds everything.
+- `uninstall` removes gtree's entries, scripts, MCP registration, `*.gtree.bak` backups and the manifest, plus keys or
+  files left empty by that — and nothing that belongs to anyone else.
 
-3. **UI 自动适配**
-   - 设置面板自动列出自定义参数输入框
-   - 「新建会话」菜单自动列出所有可用 agent
+Current integrations: `claude_integration.rs` (`~/.claude/settings.json`), `codex_integration.rs` (`~/.codex/hooks.json`
+and `config.toml`, hooks pre-trusted), `antigravity_integration.rs` (`~/.gemini/config/hooks.json` and
+`mcp_config.json`).
 
-### Phase 3: 清理旧代码（可选）
+## HookAdapter
 
-- 将 `claude_integration.rs`、`codex_integration.rs` 逐步迁移到各自 Provider
-- 删除重复代码
+gtree-core's state machine and gtree-net's collision warnings, messages and ledger only understand the unified
+`HookEvent` and `HookReply`. Each agent's JSON format is handled by a `HookAdapter`:
 
-## Antigravity CLI 实测信息(已验证)
+| Method | Purpose |
+|---|---|
+| `id()`, `handles_agent(agent)` | Identity (the Claude adapter also handles Codex, whose hooks use Claude's snake_case format) |
+| `matches_payload(v)` | Sniff whether a raw payload is in this format |
+| `decode(v) -> HookEvent` | stdin JSON → unified event |
+| `encode(event, HookReply) -> Value` | Unified reply → this agent's stdout JSON. Every (event, reply) pair must satisfy `contract(event)` (tested) |
+| `contract(event)`, `pass_response(event)` | What a valid / pass-through response looks like for each event |
+| `extract_edited_files`, `is_shell_tool`, `extract_shell_command` | Which files a tool call edits; shell tools are attributed by mtime after they run |
+| `is_user_question_tool` | Tool calls that mean "waiting for the user" |
+| `summarize_tool` | Human-readable summary of a tool call |
+| `binary_prefixes()` | Executable names used to find the calling agent in the process tree |
+| `extract_transcript_reply(v)` | The last assistant reply from one transcript line |
+| `interruption(payload)` | Whether this hook means the agent was forced to stop (quota, network, sign-in…) — see [handoff.md](handoff.md) |
 
-- **可执行文件**：`agy`(本机位于 `~/.local/bin/agy`)
-- **交互首条消息**：`agy -i <prompt>` / `--prompt-interactive`(注意 `-p` 是非交互单次打印 `--print`)
-- **续接会话**：`agy --conversation <id>`(或 `-c` / `--continue`)
-- **配置文件**：`~/.gemini/antigravity-cli/settings.json`
-- **全局自定义目录**：`~/.gemini/config/`
-  - **Lifecycle Hooks**：`~/.gemini/config/hooks.json`(JSON 格式，支持 `SessionStart` / `PreToolUse` / `PostToolUse` / `PreInvocation` / `PostInvocation` / `Stop`，payload 为 camelCase protojson，通过 stdin/stdout JSON 交互)
-  - **MCP 配置**：`~/.gemini/config/mcp_config.json`(也支持 `agy mcp add/remove/list`)
+`HookReply` is one of `Pass`, `Context(text)`, `Ask(reason)`, `Deny(reason)`, `BlockStop(reason)`.
 
-## 迁移进度
+**Valid empty responses differ between agents.** Claude Code and Codex accept `{}` for every event. Antigravity's
+`PreToolUse` and `Stop` **require** a `decision`: `{"decision":"allow"}` / `{"decision":"stop"}` — `{}` on `PreToolUse` is
+treated as a block. And Antigravity's `allow` means "auto-approve", not "no opinion", so it would bypass the user's own
+permission settings; events that have no neutral value are not registered at all (`Contract::neutral`). gtree therefore
+does not hook Antigravity's `PreToolUse` and records edits from `PostToolUse` instead. Check each agent's official
+contract rather than guessing (for agy: `strings ~/.local/bin/agy | grep 'Input/Output Contract'`).
 
-- [x] **Phase 1: Provider 框架 + 现有代码迁移 + Antigravity 接入**
-  - `crates/gtree-ui/src/agent_providers/{mod,claude,codex,antigravity}.rs`
-  - `agent_args.rs`、设置页启动参数、开始页按钮、`+` 菜单、⌘T 选择器、`ai_terminal.rs` 启动 / 续接 / 委派 / 重启 / 标题解析、`session_restore.rs`、`gui_rpc.rs`、`gtree-net` MCP & `delegate` 插件、`gtree-core/src/agent.rs` 进程识别均已迁移到 `AgentRegistry`
-- [x] **Phase 2: 适配器层 (`HookAdapter`) + 统一生命周期 (下载安装 / 连接 / 彻底卸载) + Antigravity Hook & MCP 集成**
-  - `crates/gtree-core/src/hook_adapter.rs`：`HookAdapter` trait + `HookReply` 语义响应（`ClaudeHookAdapter` / `AntigravityHookAdapter`），业务层（`agent.rs` / `guard.rs` / `session-context`）与各家 JSON 线缆格式完全解耦
-  - `crates/gtree-ui/src/antigravity_integration.rs`：只增删 `~/.gemini/config/hooks.json["gtree"]` 与 `mcp_config.json["mcpServers"]["gtree"]`，先备份、坏 JSON 拒写、卸载彻底清空
-  - `AgentProvider::install_guide()` + `AgentProvider::integration()`：未安装时设置页给「下载安装」（内嵌终端透明执行官方安装命令）；`uninstall.rs` 遍历 `AgentRegistry` 卸载全部已注册 agent 的 hook / 脚本 / MCP；新增 `gtree install-agent <id>` / `uninstall-agent <id>` 与 `install-antigravity` / `uninstall-antigravity` 子命令
+## Antigravity CLI reference
 
-## 新增第四个 Agent 的工作量
+- Executable: `agy` (e.g. `~/.local/bin/agy`)
+- First message in interactive mode: `agy -i <prompt>` / `--prompt-interactive` (`-p` is the non-interactive `--print`)
+- Resume: `agy --conversation <id>`; continue the latest: `agy --continue` / `-c`
+- Settings: `~/.gemini/antigravity-cli/settings.json`
+- Hooks: `~/.gemini/config/hooks.json` — `SessionStart` / `PreToolUse` / `PostToolUse` / `PreInvocation` /
+  `PostInvocation` / `Stop`; payloads are camelCase protojson over stdin/stdout
+- MCP: `~/.gemini/config/mcp_config.json` (or `agy mcp add/remove/list`)
 
-假设要接入一个新 agent（比如未来的 `cursor-ai`）：
+## Adding an agent
 
-```rust
-// 1. 新建文件：gtree-ui/src/agent_providers/cursor.rs
+1. Add `crates/gtree-ui/src/agent_providers/<name>.rs` implementing `AgentProvider` (the required methods; the rest have
+   defaults) and register it in `init_registry()`.
+2. If the agent has hooks: implement `HookAdapter` in gtree-core and register it, then add an `AgentIntegration` that
+   installs scripts generated by `hook_kit`.
+3. If the agent can't report state through its terminal title, leave `title_reports_session()` false and, if possible,
+   provide `prompt_log()` so sessions can be restored after a restart.
 
-pub struct CursorProvider;
-
-impl AgentProvider for CursorProvider {
-    fn id(&self) -> &'static str { "cursor" }
-    fn name(&self) -> &'static str { "Cursor AI" }
-    fn binary_name(&self) -> &'static str { "cursor" }
-    
-    fn spawn_command(&self, ctx: SpawnContext) -> (String, Vec<String>) {
-        // agent 特定的启动命令
-    }
-    
-    fn parse_title_phase(&self, title: &str) -> Option<AgentPhase> {
-        // 从终端标题解析状态
-    }
-    
-    // 没有 hook 集成的话，其他方法默认实现即可
-}
-
-// 2. 注册：gtree-ui/src/agent_provider/mod.rs
-lazy_static! {
-    static ref AGENT_PROVIDERS: Vec<Box<dyn AgentProvider>> = vec![
-        Box::new(ClaudeProvider),
-        Box::new(CodexProvider),
-        Box::new(AntigravityProvider),
-        Box::new(CursorProvider), // ← 只需加这一行
-    ];
-}
-```
-
-**无需修改的其他地方**：
-- 设置面板 ✅ 自动生成
-- 子命令 ✅ 自动处理
-- 状态解析 ✅ 通过 trait 分发
-- UI 图标/颜色 ✅ 从 id 自动映射
-
-## 优先级建议
-
-1. **先让 Antigravity 能跑起来**（Phase 1 简化版）
-   - 实现 `AntigravityProvider`
-   - 只做 title 识别，不管 hooks
-   - 用户可以在 gtree 里起 Antigravity，看到状态
-
-2. **需要时再加 hook 集成**
-   - 调研 Antigravity 的 hooks 机制
-   - 实现完整的状态上报
-
-3. **最后再重构旧代码**
-   - 把 Claude/Codex 也迁移成 Provider
-   - 删除重复代码
-
-这样最快验证可行性，也能马上给用户用。
+Settings, menus, subcommands, state dispatch and uninstall need no changes.

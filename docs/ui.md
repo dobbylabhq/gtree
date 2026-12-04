@@ -1,1069 +1,530 @@
-# UI 界面布局
+# User interface
 
-## 主窗口
+> 中文版: [ui.zh-CN.md](ui.zh-CN.md) (more detailed).
+
+gtree's screens: layout, what each part shows, interactions, shortcuts and states. Architecture is in
+[architecture.md](architecture.md), feature status in [status.md](status.md).
+
+## Main window
 
 ```
 ┌──────────────────┬───────────────────────────────────────┬─────────────┐
-│ ●●●  ▯  ←  →     │ worktree名  分支              ⟳ Fetch │ 文件  6838 ◨│ ← 同高的一条,可拖窗口
+│ ●●●  ▯  ←  →     │ worktree  branch               Fetch  │ Files ...  ◨│ ← one row, drags the window
 │                  ├───────────────────────────────────────┼─────────────┤
-│ ▤ 待处理         │                                       │             │
-│ ▦ 工作台         │        MainContent(随视图切换)        │  文件面板   │
-│ ⇄ 改动           │                                       │ (工作台 /  │
-│ ▢ AI          ●  │                                       │  AI / 文件  │
-│                  │                                       │  预览才有, │
-│ 项目          ＋ │                                       │  可收起)   │
-│ ▾ 仓库 A         │                                       │             │
-│    worktree      │                                       │             │
-│    分支名        │                                       │             │
+│ ▤ Inbox       2  │                                       │             │
+│ ⇄ History        │      Main content (per view)          │ Right panel │
+│                  │                                       │ (Files /    │
+│ Projects      ＋ │                                       │  Changes /  │
+│ ▾ repo A         │                                       │  Search /   │
+│    worktree      │                                       │  Simulator) │
+│    branch        │                                       │             │
 │                  ├───────────────────────────────────────┴─────────────┤
-│ ⚙ 中文           │ StatusBar: [分支] [有未提交改动] [冲突] [上次更新]  │
+│ ⚙ EN        🔌 3 │ Status bar: branch · changes · conflicts · updated  │
 └──────────────────┴─────────────────────────────────────────────────────┘
 ```
 
-macOS 原生 app 的布局(Finder、Codex 那种):标题栏透明,红绿灯落在侧栏顶上,侧栏通顶到底。
+- **Top row**: transparent title bar; traffic lights + hide sidebar / back / forward (back/forward remember repo,
+  worktree and view; mouse side buttons work). Empty space drags the window, double-click zooms.
+- **Two side columns at most**: sidebar (⌘B) and right panel (⌥⌘B, worktree home and file views only). Right panel
+  width 260–720 (drag its edge, double-click = 300); open state and width persist. Toggles always use the
+  `panel-left` / `panel-right` icons.
+- **Navigation**: **Inbox** (⌘1, all projects, red count of things waiting for you) and **History** (⌘3, whole repo,
+  segments *History* / *Compare*). **A worktree's home is its row in the project tree** (⌘2; ⌘4 is an alias): its
+  conversation if it has one, otherwise its start page. Left = pick a line, middle = work, right = that line's files
+  and changes.
+- The Inbox count also appears on the **Dock icon**. When an AI starts waiting for you, gtree posts a native
+  notification (click jumps to the session) unless you're already looking at it.
+- gtree reopens with the same projects, current project and selected worktrees. While a big repo loads, skeleton
+  placeholders and "Reading repository…" replace misleading empty states.
+- Icons are lucide SVGs embedded at build time (`assets/icons/lucide/`, `licon("name")`); no emoji.
 
-- **顶行**:红绿灯 + 「收起侧栏 / 后退 / 前进」。后退前进记的是「哪个仓库、哪个 worktree、
-  哪个视图」,鼠标侧键(后退 / 前进)也能用。侧栏收起后,这三个按钮跟着红绿灯挪到主区工具条的最左边。
-  三条顶栏同高,空白处按住能拖窗口,双击按系统设置缩放。
-- **最多两栏**:导航侧栏(左,⌘B)+ 文件面板(右,⌥⌘B)。文件面板只在工作台 / AI / 文件预览里有
-  (「改动」左边有自己的文件列表,待处理是全宽关系图),开 / 关所有视图共用一个状态、跨启动记住。
-  文件面板左边那条线能拖着改宽(260–720,主区域至少留 320),宽度跨启动记住,双击回到默认 300;拖的时候终端不跟着每帧改尺寸。
-- **面板开合按钮长相统一**(`common::panel_btn`):左上角侧栏是 `panel-left`,文件面板开着时标题栏最右是和它对称的
-  `panel-right`;收起后主区工具条最右(同一个位置,不跟着跳)还是 `panel-right`,悬停「显示文件和改动 ⌥⌘B」
-  (面板里有「文件 / 改动」两个标签,用文件夹图标会让人以为只有文件)。
-  别再用 × 或箭头表示「收起面板」。
-- **AI 临时工作区**:AI 工具为子任务临时建的 worktree(Claude Code 子 agent 的 `.claude/worktrees/agent-*`,
-  名字是随机串、用完即删)在侧栏收成一行「AI 临时工作区 · N」,默认折叠(里面有在等你的挂红点;选中的
-  那个在里面时自动展开);工作台不出它们的卡片,列表底部一行「另有 N 个 AI 建的临时工作区 · 显示」。
-- **队友**(当前项目 worktree 列表之后,分隔线隔开;只在多人仓库出现 —— 最近 30 天有别人的提交,机器人不算):
-  和队友互相看到还在写、没交给团队的代码。没开时一句说明 +「开启」;有队友已开就说「王小明等 2 人已开启 · 开启后就能看到大家正在改的」
-  (第一次发现靠队友)。点「开启」就地展开确认,如实说清同步什么(没提交的改动、新建的文件、还没发出去的提交)、
-  谁看得到(有仓库权限的人)、什么不同步(.gitignore 里的、AI 临时工作区)+「开启 / 暂不」,不弹窗。
-  开了之后标题下常驻「你正在分享 · 关闭」;没分享出去时换成红字说原因(没设 git 邮箱 / 仓库没有团队远端 / 同步失败会重试);
-  关闭后撤回没成功也用红字说,并在每次拉取时重试。队友按人归组(首字头像 + 名字),下面每条分支一行
-  「分支名(可截断)…… 文件图标 N · 多久前」(右半固定不截),一天没更新的把「多久前」换成「可能已过时」并整行调淡,7 天的不显示;
-  点分支进「改动」只读对比(主分支 → 对方正在改的),侧栏高亮正在看的那条(按对比的右端认,换了对比就不亮)。还没有队友开时写「队友开启后会出现在这里」。
-  不用点任何按钮:自己改完约 10 秒同步出去,窗口在前台时每 30 秒刷新队友的;右上角「拉取」等 git 操作成功后也顺带刷新。
-- **视图导航**(方案 D 后只剩 2 项):**待处理**(⌘1,跨项目:有没有要我处理的事;在等你 / 出错了的个数挂红色数字)/
-  **提交历史**(⌘3,整个仓库:分段「提交历史 / 对比」)。**每条线的主页就是项目树里选中的那一行**(⌘2):有会话是对话,
-  没有是开始页;文件、未提交改动、AI 每一轮在右面板。原「工作台」取消(代码先留一个版本,入口都改去当前 worktree),
-  原「AI」导航项取消(⌘4 留一个版本做 ⌘2 的别名)。一句话:**左边选线,中间干活,右边看这条线的文件和改动;要看全仓库去提交历史。**
-  「待处理」的数字数的是**所有登记过的项目**(不只是打开的)里在等你 / 出错了的 worktree;**Dock 图标上挂同一个数字**
-  (窗口关着也更新,0 时不挂)。AI 新进入「在等你」时发系统通知(gtree 名下的原生通知,点了跳到那个 worktree 的会话;
-  你正看着它 —— gtree 在前台、停在 AI 页、当前就是它 —— 不发;同一个 worktree 10 秒内不连响)。
-  文件不占一项:点左侧文件面板或 ⌘P 打开的是文件预览,顶上「← 返回 X」写清回到哪。打开 app 回到上次关闭时那一页
-  (第一次是工作台)。老用户升级后第一次打开有一条提示说明导航变了。
-- **项目**:打开着的仓库(原来顶部的仓库 tab),＋ 打开文件夹(⌘O)/ Clone / 最近;悬停出 × 关闭。
-  **打开的可以不是 git 仓库**:普通文件夹也能打开,只有一条线(文件夹本身,第二行写「还不是 Git 仓库」),照样能开 AI 会话、终端、看文件
-  (文件树直接扫目录,`node_modules` / `target` 这类大目录只报一行、点开才读);开始页状况只有一行「还不是 Git 仓库…」+「创建 Git 仓库」,
-  提交历史页是同样的说明 + 按钮。按下就在这里 `git init`(沿用用户自己的 git 设置),刷新后原地变成普通的 git 项目,不用重开。
-  (只移出列表,不删磁盘)。**拖动项目标题排序**:拖到另一个项目上就插到它的位置(往下拖线画在它下面、往上拖画在上面),当前项目不变;顺序随「打开的项目」记下,下次启动照这个顺序恢复。**右键项目「重命名」**:名字原地变成输入框(全选好),↩ / 点别处保存、esc / ⌘W 取消,留空 = 恢复文件夹名;
-  改过的还有「恢复成文件夹名」。名字存在账本里,待处理、系统通知、告诉 agent 的「你在项目 …」都跟着变。当前仓库展开成它的 worktree(worktree 多、往下滚时**项目标题吸顶**,随时能点它收起;
-  下一个项目顶上来时把它推走),点 worktree = 选中它,各视图都基于它。**它有任务(转圈 / 铃铛)时,不管在哪一页,点它直接打开那个对话**
-  (开在 gtree 终端里的切到**发出这个提示的那个终端标签**,按 Claude 会话 id 对上 —— hook 带回的 `GTREE_TAB` 标记;分屏下连带它所在的块设为焦点、
-  键盘给它,能直接打字回答;开在别的终端里的打开回放;对不上的就切到这条线,在它的终端里按「等你 > 干活 > 开着」挑)—— 用户是看到图标才点的。
-  待处理里点一条、系统通知点开、「去看看」同样跳到那个标签。
-  **一条线里 ≥2 个终端标签跑着 agent(Claude Code / Codex)时,线下面展开子行,每个 agent 一行**(`views/agent_rows.rs`):
-  左边状态图标(等你红铃、干活深青转圈、空闲灰机器人、出错红叉),右边标签名(和标签栏同一个名字,压成一行、截断);在等你的那行名字红色;
-  Antigravity / Codex 这类终端标题里没有状态的 agent,还没报过 hook(刚接回、没发过话)也算开着,出一行灰色空闲(不进待处理、不转圈);
-  它们的标签名取最近一句提问,其次续接的那段对话的标题,都没有才是「antigravity 1」。
-  这条线选中时,当前终端那行加粗、左边一条细竖线。子行按标签顺序排,状态变了位置不动。**点子行直接跳到那个终端标签**(分屏下焦点也过去);
-  点线本身仍到最要紧的那个。最多列 4 行,超过时列前 3 个 + 一行「还有 n 个 · k 个在等你」(没有在等你的只写「还有 n 个」,行首是收着的里面
-  最要紧的图标),点它展开全部、末尾一行「收起」。有子行时线本身的行尾不再放状态图标,回到「+24 −3」/ 琥珀同改。只有 1 个 agent 时和以前一样。
-  子行出现 / 消失、「还有 n 个」展开都是 `Reveal` 平滑开合 + 依次淡入;已经摊开时新开一个标签,那一行自己长出来;某个 agent 退出、剩下的仍 ≥2 个时,那一行原地收起、淡出(不再一下子消失)。每个在干活的子行一个转圈
-  (`tick.rs` 节拍,4 个一起转和 1 个 CPU 一样);线本身不再转。
-  没有任务时:不管在哪一页,点了就去这条线的**开始页**(AI 视图,见「开始页」一节);
-  待处理不分线,在待处理页时侧栏 worktree 不显示选中底色;
-  双击直接进 Graph。每行两层:名字(主)+ 分支(淡)。**右键是 Git 菜单**(和工作台同一份:推拉、提交、切分支、删 worktree …)。
-  行尾**只放一个**标记:有任务是下面的状态图标;没有任务时,和别处同改是琥珀 △、有没提交的改动是灰色的「+24 −3」
-  (改了多少行,暂存未暂存一起算,新文件的文本行算新增;为 0 的一边不写,大数缩写成 1.2k;一行没变 —— 只有二进制 / 只改了文件模式 ——
-  时写「2 个文件」,新目录按里面的文件逐个数。单一个文件数看不出是什么,用户嫌信息量低。加减号都用灰,绿只给「已暂存」)(工作台挪过来的,
-  悬停有说明;这些小图标的悬停范围往外扩了一圈,`common::hover_pad`)。分支已合并(git 看出来的,或平台上的 MR 已合并)、
-  没在用(没有 agent / 终端)的线收进底部「已合并 · N」,默认折叠。**选中不算在用**:点组里的一条,它留在原位(以前会跳到上面的列表里);
-  组收起时选中的那条单独露在组标题下面。
-  **分支那一行的行尾是 MR 图标**(平台上查到的最新一个):未合并 `git-pull-request`(正常灰)、已合并 `git-merge`(浅灰);
-  不用色相(绿只给「已暂存」、深青是 AI),关掉没合的、没有 MR 的不画。悬停出一张能移进去的浮层(「MR !4301 · 未合并」、
-  标题、链接「项目/-/merge_requests/4301」),点链接或点图标本身都在浏览器打开。
-  **这条线有 gtree 模拟器开着时,分支那一行多一段「小手机 iPhone 16」**(贴右,在 MR 图标之前;多台开着写「iPhone 16 +1」,
-  机型取这条线当前那台):平时灰色;Agent 3 秒内动过模拟器(点、滑、输入、启动 App …)时变深青、换成它刚做的动作
-  (「点了「Kyoto」」,压成一行、截短),3 秒后回到灰色机型名 —— 不闪、不转、不加底色。分支名 `flex_1` 先截,这一段
-  `flex_none` + 最大宽度自己截,两段不拼成一串。悬停这一段看全部机型 / 完整动作;不单独可点(点整行照旧)。选中的线、
-  收起项目下露出的在用的线一样显示;本机用不了模拟器时整个不出现,设备关机后消失。数据在模拟器面板那个 700ms 轮询里顺带算
-  (开没开机 5 秒查一次 `simctl list`,打开 / 关机 / 换设备时提前查),每条线算出来的显示变了才重画(`sim_panel::line_badges`)。
-  右侧是**会动的状态图标**,不写字(悬停看说明):
-  转圈 = claude 在思考 / 执行,铃铛闪 = 等你,红叉 = 出错,淡色终端 = 只开着内嵌终端;空闲不画。
-  「答完了,等你回复」的铃铛,你切到那个会话的终端标签页(gtree 在前台)就算看过了,退回空闲 —— 不用再发一句话才消失
-  (`agent::mark_seen`,侧栏、待处理计数、Dock 角标一起变)。等授权 / 在问你的看到了也还得你操作,不清。
-  **收起的项目只藏「没在用」的线**:别的项目(或把当前项目点收起后)标题下仍列出有终端 tab 开着的、AI 在跑 / 在等你的
-  worktree,顺序是在等你 → 在跑 → 开着但闲着。这些行是「一眼看谁在忙」的速览,不是可选中的列表:一律调淡、不画选中底色、
-  比项目名再缩进一级(文字落在项目名文字之后)、没有右键菜单,也不画选中底色(带灰底夹在一排项目名之间,
-  看着像项目被选中了 —— 用户报过;自己在哪看主区域标题)。当前项目收起着、选中的却是一条闲着的线(从待处理 / ⌘P / 搜索跳过去)时,
-  它也临时露在这一排里(选中项总看得见),**不会为此把整个项目展开**;选了别的线它就藏回去。点了切到那个项目并选中它(有任务的直接进对话)。tab 关掉就立刻消失。
-  速览行**不展开子行**:一条线 ≥2 个 agent 时行尾是最要紧那个的图标 + 其余几个的小圆点(红 = 等你、深青 = 干活、灰 = 空闲,按标签顺序,
-  最多 3 个、再多写「+n」;小点不动),悬停列出每个标签名和状态。
-  所以切项目不会把正在跑的线藏掉,标题上也不再挂红点(铃铛就在行上)。一次仍只摊开一个项目(手风琴),收起 / 展开时
-  「全部的线」和「在用的线」两个框一收一放,总高度平滑过渡。
-  **开合按项目记、只有点标题会改**:点当前项目的标题收起 / 展开;点别的项目的标题 = 打开它(记成展开再切过去);
-  从露出来的线、待处理、⌘P、搜索切到别的项目,都照那个项目上次的开合来 —— 收起的 gtree 切到 nsh 再点回 gtree 的某条线,仍是收起的
-  (以前切项目一律摊开,用户报过)。**重启后也记得**:收起的项目根存在 `~/.gtree/settings.json` 的 `collapsed_projects`
-  (按真实路径记,同一个项目不同写法算一个),启动时当前项目收着就直接按收起画、不走动画;读不到默认展开;
-  项目从侧栏关掉(标题上的 ×)时它的记录一起清掉,再打开是展开的。
-- **设置入口**(侧栏最底部,常驻):齿轮 + 当前语言简写(`EN` / `日本語` / `中文`),点了开设置面板
-  (同 ⌘,)。它在项目列表容器**之外**、独占侧栏最底下一条(36px);下面两张卡片是在项目列表容器里
-  `absolute` 贴底的,所以天然浮在入口之上、不会盖住它,列表的底部垫高也不用再算上入口。
-- **更新卡片**(只有正式版):有新版本时,项目列表底部浮一张**半透明**卡片 ——
-  版本号 + 更新说明(最多两行)+「更新并重启」;下载时转圈,失败就把原因写在卡片里、给「重试」。
-  × 只收起卡片:这个版本仍待装,设置面板「关于」里能装,左下角齿轮入口后面挂一个灰色「新版本」小标签
-  (悬停说明「有新版本可以更新」,点了直接打开到「关于」);更新的版本出来时卡片重新弹出。卡片浮在列表上不占位置,列表底部垫了空白,
-  最后几行能滚出来。不用右上角 toast:会被系统通知挡住,几秒后还会自己消失。
-- **「移到应用程序」卡片**(只有正式版):从下载处直接双击打开、被 macOS 转移到只读位置运行(App Translocation)时,
-  引导一关就在同一位置浮出 —— 说明这样没法自动更新 +「移过去并重启」(复制进已装过 gtree 的应用程序文件夹,
-  否则 /Applications,不可写就 ~/Applications;去掉隔离属性后从新位置重启;下载处的原件不动)。
-  × 只收起,设置面板「关于」里还能移,齿轮入口同样挂「新版本」。转移运行时不弹更新卡片(装不上)。
-  同一位置一次一张:更新 > 统计告知 > 移到应用程序。
-- **设置面板**(⌘, / 应用菜单「设置…」/ 侧栏左下角齿轮;2026-11-07 改成左侧分类导航,演示稿 `docs/design/settings-demo.html`):
-  盖在当前窗口上的浮层,约 860×600(随窗口夹紧,四周至少留 16),Esc / 点空白处 / × 关闭;开合是阻尼淡入 + 轻微上移。
-  - **左栏(200 宽)**:顶上搜索框,下面分类「通用 / Agent / 远程控制 / 插件 / 队友 / 隐私与数据」,分隔线下最底部「关于」。
-    选中项的底色是一条滑动的指示条;切分类时右侧内容淡入、轻轻上移,滚动回到顶。需要处理的分类挂**红点**:
-    Agent(Claude Code 需要修复)、远程控制(有手机等你确认);有新版本时「关于」后面挂灰色「新版本」小标签 ——
-    侧栏齿轮后面也是同一个灰色「新版本」(原来的蓝色下载图标去掉了),这时点齿轮直接打开到「关于」。
-    浮层窄于 700 时左栏收成 56 宽的图标(悬停有名字,红点挂在图标右上角),点搜索框 / 搜索框拿到焦点时临时展开、盖在内容上。
-  - **右侧**:标题(分类名)+ ×,下面一次只显示一个分类,内容超出时竖向滚动。每页顶上一句灰字说明这页管什么,
-    设置项按组放进圆角卡片(卡片里一行一项:左边名字 + 说明,右边控件)。
-  - **搜索**:按设置项名字 + 关键词找,三种语言的名字和关键词都认(换到看不懂的语言也能用母语搜);名字里含查询的**分类**排在最前。
-    结果替换左栏的分类列表:名字(命中的部分加粗下划线)+ 所在分类;↑↓ 选、↩ / 点击跳到那一类并把那一项滚进视野、
-    边框高亮约 1.8 秒;在「高级」里的先展开,「删除 gtree」顺带展开确认区。没有结果时「没有叫「xx」的设置」。
-  - **键盘**:⌘, 开关;⌘F 聚焦搜索;搜索为空时 ↑↓ 按左栏顺序(含「关于」)切分类;Esc 先清搜索、在别的输入框里先离开它,再按才关闭。
-    打开时焦点在搜索框(窄的时候左栏收着,不给),关闭时焦点还给根视图。记住上次看的分类(`settings.json` 的 `settings_section`),
-    ⌘, 打开到上次那一类;直达入口打开到对应分类:工作台「去设置」→ Agent,⌘⇧P「插件…」→ 插件。
-  - **通用**:语言(三段按钮 `English` / `日本語` / `中文`,每个按钮写语言自己的名字,点了立即生效 —— 全部窗口重画、菜单栏换语言、
-    输入框占位文字跟着换;从没选过时跟随 macOS 首选语言)/ 通知(按权限:还没问过「允许通知」;已允许灰色勾「已开启」+「发条测试通知」;
-    拒绝过说清只能去系统设置开 +「去系统设置打开」;不是从 .app 启动的说明发不了。权限前置在引导最后一页问)/
-    gtree 命令(装没装、装在哪,「安装 / 卸载」)/ 关闭 AI 会话前先确认(开关)/ 新手引导(「重新查看」关掉设置从第 1 页打开)。
-  - **Agent**(打开面板时后台重读 Claude Code 状态、另查 MCP):
-    - 「连接」卡片:Claude Code 一行 —— 状态是图标 + 文字(正常是**灰色勾**「已连上」,⊖「未连上」,红色 !「需要修复」;
-      绿色只给 git)+ 一句为什么;按钮:未连上「连上 Claude Code」、需要修复「修复」、已连上只有「断开」(点了换成「取消 / 断开」二次确认)。
-      Codex 一行(这台机器上有 Codex 才出现),正常同样是灰色勾。
-      连上过才有卡片底部的「**高级** · 安装位置、上报事件、agent 互相通话的服务」(默认收起,阻尼展开):需要修复时先列「具体哪里不对」,
-      然后会改动什么(脚本放哪、settings.json 加 gtree 自己的条目、注册 MCP、脚本调用的 gtree 路径、最近备份)、
-      安装位置(「更改…」/ 在 Finder 中显示)、Hook 列表(事件名 + matcher + 作用 + 开关,关掉后说清什么不可用,开着没生效的标出来)、
-      MCP 服务(已注册是灰色勾)。第一层只说人话,hook / MCP 这些词只在「高级」里出现。
-    - 「启动参数」:Claude Code / Codex 各一个输入框(占位示例 `--model opus` / `--model gpt-5-codex`,回车 / 失焦保存),
-      每次在 gtree 里新开、接回会话、带一句话起都拼在命令后面;委派出去的 agent 不带。
-    - 「委派时不再问我」(原「总是允许」):批准委派时选了「以后不再问」的组合,每行「来源 → 目标 · 撤销」;没有时「还没有。每次委派都会先问你。」
-  - **远程控制**(手机远程,见 mobile.md):有手机等你确认时页顶展开一张红框卡片「有手机想连接,等你确认」(名字、红字「等你确认」、
-    校验码和「手机上显示的是同一个校验码才允许」+ 拒绝 / 允许),处理完收起。下面一张卡片:局域网 / Tailscale / 中继服务器
-    各一行开关、可以同时开(2026-12 起,手机自己选最快的那条),开着的那行下面是它的说明(局域网的琥珀色「没加密」提醒、Tailscale 检测结果);开中继服务器时多一行地址 / 注册密钥 / 状态 /
-    「一键部署自己的中继服务器」(旧版中继琥珀色提示更新,安全审查 H1);开着时再一行二维码(默认是 App 链接 `gtree://pair?…`,旁边能切到「网页」)+ 地址(复制的是网页链接)+ 方式与「已加密 / 未加密」+
-    「N 台手机已连接」+「重新生成连接码」(旧码立刻失效、所有手机要重新配对)。下面「允许连接的手机」:每行手机图标 + 名字(推送开着时带「推送已开」)+
-    「经哪种方式 · 多久前用过」+ 小开关「能从这台手机新开任务」(默认开,手机 1b)(旧版手机多一行「旧版,下次连接会自动升级」)+「停掉推送」/「移除」(立刻断开)。
-    新手机扫码时右上角照旧弹不会自动消失的通知(校验码、允许 / 拒绝、限流规则同前:2 分钟收起、拒绝后 10 分钟不弹、同时最多 3 台、
-    10 分钟最多 3 次);30 天没用过的设备自动失效。叫法统一「中继服务器」。
-  - **插件**:「看文件」卡片(Markdown / PDF 预览各一行开关,这台机器上用不了的灰着、写原因);「AI 能用的工作流」卡片
-    (agent 插件每个一行:名字 · 内置 / 你的,坏的红字说清哪里不对;「让 AI 帮我写一个」「打开插件文件夹」)。
-  - **队友**:「按项目」卡片,列各打开项目里最近 30 天有别人提交的(和侧栏「队友」一节是**同一份状态**,侧栏的开关保留):
-    没开时一句(有队友开了就说「陈晨已开启 · …」)+「开启」,点了就地展开确认(如实说清同步什么、谁看得到)+「暂不 / 开始同步」;
-    开着时灰色勾「你正在分享」+「关闭」;同步失败红字说原因。没有多人项目时一句说明。下面「团队版 · 开发中」:说明 + 还没定价 +「联系我们」
-    (按当前语言打开官网定价区;app 里不做本地授权 / 试用,见 todo E4)。
-  - **隐私与数据**:匿名使用统计(开关;被 `GTREE_NO_TELEMETRY` 关掉时置灰)/ 数据存在哪(设置、协作记录、窗口状态只存在这台 Mac 的
-    `~/.gtree`,「在 Finder 中显示」);「危险操作」红边卡片:「从这台 Mac 删除 gtree」+「删除 gtree…」,点了原地阻尼展开确认区
-    (大白话列出会删什么;「保留协作记录和时间线检查点」开关,**默认关 = 彻底删**,打开时那一条划掉;「取消 / 删除并退出」;
-    从下载处直接打开的多一句红字;第一步失败什么都不删、红字说原因)。
-  - **关于**:logo + gtree + 版本号;正式版下面一行版本更新(有新版本「更新并重启」,下载中转圈、失败给原因和「重试」;
-    没有「检查更新」;转移运行时换成「移过去并重启」)。
-  - 截图验收:`GTREE_OPEN_SETTINGS=<分类>`(general / agent / remote / plugins / team / privacy / about)、`uninstall`(到隐私与数据并展开删除确认)、
-    `search:<词>`(搜索框填好);`GTREE_WINDOW_SIZE=640x720` 开窄窗口看左栏收成图标。
-- **界面语言**:English / 日本語 / 中文,所有界面文字(菜单、右键菜单、确认弹窗、toast、空状态……)
-  都跟着换;Graph、Diff、AI、worktree 这些词三种语言都用原文。日志、git 自己的输出不翻译;
-  发给 agent 的文字(撞车提醒、会话开头注入、留言、MCP 返回)中文界面是中文,英文 / 日文界面是英文。截图测试可以用 `GTREE_LANG=en|ja|zh` 临时指定。
-- **匿名统计告知卡片**(只有正式版、只出现一次):第一次启动时(有首次启动引导的话,等引导关掉后)在同一位置浮出,说明检查更新会带
-  随机设备 id / 版本 / 系统版本、不收代码与对话;只有「知道了」(不放关闭按钮,免得顺手点掉),脚注指向设置面板里的开关。与更新卡片同时存在时更新卡片优先。
-- **主区工具条**:当前 worktree 名 + 分支(你在看的是谁)、右侧全局 Fetch。
-- **首次加载**:大仓库第一次打开要一两秒才读完,期间侧栏 worktree、工作台卡片与改动面板、
-  Graph、文件树都是一明一暗的**骨架占位**(`common::skeleton_list`),标题写「正在读取仓库…」,
-  不显示「0 个 worktree / 工作区干净」这种误导的空状态。
-- **菜单栏与快捷键**(macOS 惯例):
-  - 应用:关于 gtree(系统标准面板,版本号括号里是打包时的提交)、隐藏 ⌘H、隐藏其他 ⌥⌘H、
-    退出 ⌘Q —— 内嵌终端里还有 claude 在跑会先确认(退出会结束它们)。
-  - 文件:打开仓库 ⌘O、Clone 仓库、关闭 ⌘W。**⌘W 一次关一层**:弹窗 → 浮层(⌘P / ⌘⇧F / ⌘T 选择框)→
-    菜单 → Stash 抽屉 → 历史对话浮层 → 「只看」的回放 → AI 视图的当前 claude tab
-    (里面有 claude 先确认,同 iTerm 关标签页;确认框是系统 sheet,带「不再询问」,勾了之后直接关,
-    设置 › 通用「关闭 AI 会话前先确认」改回来),什么都没开才关窗口。
-  - **⌘Y**(同 Safari / Chrome 的历史记录):只在 AI 视图里,打开 / 关闭历史对话浮层(不进菜单)。
-  - **⌘T**(同终端 / 浏览器开新标签):**只在 AI 视图里生效**,别的视图按了什么都不做(不进菜单);贴着标签条的「+」弹选择框「新开 Claude Code / 新开 Codex / 打开终端」
-    (没装 Codex 就没有中间那项;点「+」出来的菜单是同一份),↑↓(或 tab)选、↩ 开、esc / ⌘W / 点空白取消,鼠标悬停也会移动高亮;
-    默认高亮第一项,所以 ⌘T ↩ 仍是新开 Claude Code。
-  - **加快捷键的原则**:有「选一个再执行」的浮层,就要能全程键盘完成(↑↓ 选、↩ 确认、esc / ⌘W 退出),
-    且 ⌘W 先关最上面那层、再碰会结束进程的东西。快捷键**限定在它有意义的视图**,别做成全局都能唤起。
-  - 视图:待处理 ⌘1、当前 worktree ⌘2、提交历史 ⌘3(⌘4 是 ⌘2 的别名,留一个版本);「提交历史 / 对比」在菜单里直达,
-    菜单「AI 改动」打开 AI 视图右面板的「改动」标签;
-    显示 / 隐藏侧栏 ⌘B、后退 ⌘[、前进 ⌘];分屏的焦点换块 **⌃⌘ 方向键**(哪里都能用,菜单里显示它)和 ⌘⌥ 方向键(同 iTerm2,
-    但焦点在代码编辑器里时 ⌘⌥↑↓ 是编辑器的「在上 / 下一行加光标」,只有 ⌘⌥←→ 照常换块)。
-  - 编辑(文件编辑器):在文件中查找替换 ⌘⌥F、在文件中搜索 ⌘⇧F(**⌘⇧F 永远是跨文件搜索**,焦点在编辑器里也是)、
-    切换行注释 ⌘/、把下一个相同的加入选中 ⌘D、选中所有相同的 ⌘⇧L(这三个只在焦点在文件编辑器里时按键生效,终端里不拦)。
-    行操作同 VS Code(只在文件编辑器里):上下移动行 ⌥↑↓、向上 / 下复制行 ⇧⌥↑↓(编辑器自带的「加光标」改用 ⌘⌥↑↓)、删除行 ⌘⇧K、选中整行 ⌘L(再按往下多选一行)、在下 / 上方插入行 ⌘↩ / ⌘⇧↩(有委派卡片等着时 ⌘↩ 仍是批准;⌘⇧↩ 的最大化这一块在编辑器里让给插行)、
-    块注释 ⇧⌥A(没有块注释的语言按行注释)、折叠 / 展开光标所在的块 ⌥⌘[ / ⌥⌘]、全部折叠 / 展开 ⌘K ⌘0 / ⌘K ⌘J(折叠是编辑器自带的,行号栏的箭头也能点)。都在菜单「编辑」里。
-  显示:切换自动换行 ⌥Z(同样只在文件编辑器里生效,终端里 ⌥Z 照常打字)。
-  - 前往:跳转到文件 ⌘P、跳到行 ⌃G、跳到文件中的符号 ⌘⇧O、跳到工作区中的符号(没有快捷键:⌘T 是新开会话,用 ⌘P 里打 `#`)、
-    跳到定义 F12、后退 / 前进。⌃G 在终端里让给 shell / Claude Code(它用 ⌃G 开外部编辑器)。
-  - 协作视图的关系图:放大 ⌘=、缩小 ⌘-、适应窗口 ⌘0。
-  - 窗口:最小化 ⌘M、缩放、关闭窗口 ⌘⇧W。关窗口不退出,终端照常跑,点 Dock 图标原样回来。
+### Sidebar
 
-全部图标走 lucide SVG(`assets/icons/lucide/` 编译期内嵌,`GtreeAssets` 提供,
-UI 里 `licon("name")` 引用),不用 emoji。
+- **Projects** (＋: Open Folder… ⌘O / Clone Repository… / Recent; hover × removes from the list, not from disk).
+  Plain folders can be opened too ("Not a Git repository"; a button runs `git init` in place). Drag titles to
+  reorder; right-click → **Rename** (inline; empty = folder name) / **Restore folder name**. The project title sticks
+  to the top while scrolling its worktrees.
+- **Worktree row**: name + branch (dim). Click selects; double-click opens the graph; right-click = Git menu.
+  - **With a task** (spinner / bell), clicking opens that conversation from any view — the exact terminal tab that
+    raised it, focused so you can answer (sessions in other terminals open as a read-only replay). Otherwise
+    clicking opens the line's **start page**.
+  - **One row-end marker**: agent status icon if there's a task; else amber △ (same files changed elsewhere) or grey
+    "+24 −3" (uncommitted lines).
+  - **Status icons**: spinner = working, ringing bell = waiting for you, red × = stopped, faint terminal = terminal
+    only; idle shows nothing. An "awaiting your reply" bell clears once you view that tab; permission prompts don't.
+  - **Branch line**: latest MR icon (`git-pull-request` open, `git-merge` merged; hover card, click opens browser);
+    a running gtree simulator shows "▯ iPhone 16" (teal with the agent's last action for 3 s).
+- **Several agents in one line** (`views/agent_rows.rs`): one child row each (status icon + tab name; waiting in
+  red); click jumps to that tab. Max 4 rows, else 3 + "n more · k waiting for you" / "Show less". Rows animate with
+  `Reveal`.
+- **Merged · N** (collapsed): merged lines (by git or merged MR) not in use. **AI temporary workspaces · N**:
+  worktrees AI tools create for subtasks (`.claude/worktrees/agent-*`), collapsed.
+- **Collapsed projects** still list their in-use worktrees (waiting → running → open), dimmed, as an at-a-glance
+  strip; several agents show as small colored dots. Collapse state is per project, changed only by clicking the
+  title, persisted in `collapsed_projects`. One project is expanded at a time.
+- **Teammates** (repos with someone else's commits in the last 30 days): share code you haven't handed to the team
+  yet and see theirs. **Turn on** expands an inline confirmation (what's synced: uncommitted changes, new files,
+  unsent commits; who sees it; what's excluded) → **Start sharing** / **Not now**. Then "You're sharing · Turn off";
+  errors in red. Teammates are grouped by person, one row per branch (files · age; "may be out of date" after a day).
+  Click opens a read-only compare (main branch → their changes). Syncing is automatic.
+- **Bottom row**: gear + language (`EN` / `日本語` / `中文`) opens Settings (grey "New version" tag when an update is
+  ready); `plug` + count opens [Ports](#ports).
+- **Floating cards** (release builds, one at a time): *Update* ("Update to vX" + **Update and restart**, **Retry** on
+  failure; × only hides it) > *Anonymous usage statistics* (once, **Got it**) > *Move to Applications* (when macOS runs
+  a translocated copy; **Move and restart**).
 
-## 端口(左下角)
+### Toolbar and status bar
 
-- **入口**:设置入口(「⚙ 中文」)同一行最右边,`plug` 图标 + 各项目里开着的端口数;没有就不出现。有没人在用的挂灰点,没人在用且局域网能访问挂琥珀点(这才是风险),不用红。
-- **面板**:从入口往上弹的浮层(宽 400,最高 60% 窗口,里面滚动),Esc / 点空白处关。分组:各项目(侧栏顺序)→ 不在项目里 → 其他应用 · N(默认收起,只看不能停)。
-  每行:`:端口 [+N] 程序 · worktree [局域网能访问]`,第二行灰字写依据 + 开了多久;悬停看完整命令和目录;点端口号在浏览器打开。
-- **状态**:AI 在用(深青)/ 在「标签名」里(主按钮「去终端」,右键停止)/ 在别的终端里 / 开它的终端已经关了 / 那条线已经删了;组内没人在用的排前面。
-- **停止**:项目里没人在用的一键停;AI 在用、别的终端、不在项目里的要确认;顶上「停止没人在用的(N)」只停项目里没人在用的。实现见 `views/ports.rs`、`gtree_core::ports`。
+- **Toolbar**: current worktree + branch, global **Fetch**.
+- **Status bar**: branch, "Uncommitted changes" / "No changes", fetch state, "Updated 2m ago". During
+  merge/rebase/cherry-pick a red conflict banner with **Abort** (confirmed) / **Continue**. Right side: AIs on this
+  worktree open **outside this window** ("1 AI open in iTerm", "another gtree window", "another terminal"); click for
+  a session list, pick one to switch to that app or open a replay.
 
-## 首次启动引导
+### Menus and shortcuts
 
-新用户第一次打开 gtree 时,主窗口上浮一张卡片,6 页介绍主要功能(设计稿 `marketing/onboarding/design.md`):
-欢迎 → 一眼看清谁在等你 → 两个 AI 不撞车 → 每一轮都能反悔(含搜索)→ 所有项目一张图 → 最后一步:连上 Claude Code。
-前面几页的功能都要连上才有内容,所以最后一页就是连上:没连上时按钮是「以后再说 / 上一步 / 连上并开始」(点了后台装、
-结果 toast,引导直接关),已连上(老用户重看)照旧「开始使用」。最后一页的动图(2026-10-10 换):点插头 → `$ claude` 与 gtree 接通 →
-下面几个 worktree 的状态逐个亮起、其中一个停下来等你 → 右下角弹出通知。
+- **gtree**: About, Settings… ⌘,, Hide ⌘H, Hide Others ⌥⌘H, Quit ⌘Q (confirms if agents run in embedded terminals).
+- **File**: Open Repository… ⌘O, Clone Repository…, Close ⌘W. **⌘W closes one layer**: dialog → overlay → menu →
+  stash drawer → history overlay → replay → current tab (tabs running an AI confirm, with "Don't ask again") → window.
+- **View**: ⌘1 / ⌘2 / ⌘3 views, ⌘B sidebar, ⌘[ / ⌘] back / forward, ⌘\ / ⌘⇧\ split right / down, ⌃⌘ + arrows
+  (or ⌘⌥ + arrows outside the editor) focus pane, ⌘⇧↩ maximize pane, ⌥Z word wrap.
+- **Edit** (file editor): ⌘⌥F find & replace, ⌘⇧F search in files (always cross-file), ⌘/ line comment, ⇧⌥A block
+  comment, ⌘D / ⌘⇧L next / all occurrences, ⌥↑↓ move line, ⇧⌥↑↓ copy line, ⌘⇧K delete line, ⌘L select line,
+  ⌘↩ / ⌘⇧↩ insert line below / above, ⌥⌘[ / ⌥⌘] fold / unfold, ⌘K ⌘0 / ⌘K ⌘J fold all / unfold all.
+- **Go**: ⌘P file, ⌃G line, ⌘⇧O symbol in file, `#` in ⌘P workspace symbol, F12 definition, ⌥F5 / ⇧⌥F5 next /
+  previous change, ⌃- / ⌃⇧- back / forward.
+- **AI view only**: ⌘T new-session picker, ⌘Y history. **Project map**: ⌘= / ⌘- / ⌘0.
+- **Window**: Minimize ⌘M, Zoom, Close Window ⌘⇧W (doesn't quit; terminals keep running).
+- Rules: every "pick one, then act" overlay is fully keyboard-driven (↑↓, ↩, esc / ⌘W); ⌘W closes the topmost
+  layer before anything that ends a process; shortcuts only act where they make sense. Terminals keep `ctrl-p`,
+  `ctrl-f`, `tab` and ⌃G for the shell.
+
+### Language and color
+
+- English / 日本語 / 中文 for all UI text (`GTREE_LANG=en|ja|zh` for one run). Graph, Diff, AI and worktree stay
+  untranslated; git output and logs aren't translated. Text sent to agents is Chinese under the Chinese UI, English
+  otherwise.
+- **Color has four meanings** (`views/tokens.rs`): red = needs you / blocking; amber = risky; teal = AI working;
+  green = git's green (staged, added). Everything else is grey; the accent marks selection only. Solid buttons:
+  primary, danger (irreversible), secondary.
+
+## Settings
+
+⌘, / gear. An overlay (~860×600; Esc, click outside or × closes). Left column: search + *General / Agents / Remote
+control / Plugins / Teammates / Privacy & data* and *About*; red dots mark categories needing attention; under 700 px
+it collapses to icons. Right: one category, settings in cards (name + description, control). Search matches names
+and keywords in all three languages; ↩ jumps to the setting and highlights it. ⌘F focuses search; ↑↓ switches
+categories; the last category is remembered.
+
+- **General**: Language · Notifications (Allow notifications / On + Send a test / Open System Settings) · "gtree"
+  command (Install / Uninstall) · Confirm before closing an AI session · Continue interrupted work after restart ·
+  Welcome tour (Replay).
+- **Agents**: Claude Code and Codex connection — Connected / Not connected / Needs repair with **Connect Claude Code**
+  / **Repair** / **Disconnect**; **Advanced** shows what's wrong, what's changed, install location, per-hook switches
+  and MCP status. *Launch arguments* per agent (e.g. `--model opus`; not for delegated agents). *Don't ask me when
+  delegating*: remembered source → target pairs with **Revoke**.
+- **Remote control** ([mobile.md](mobile.md)): pairing requests (verification code, **Deny** / **Allow**); switches for
+  **Local network**, **Tailscale**, **Relay server** (any combination); QR code (App / Web page), **New connection
+  code**; *Allowed phones* with **Stop push** / **Remove** and "Can start new tasks from this phone".
+- **Plugins**: *Viewing files* (Markdown preview, PDF preview) and *Workflows your AI can use* (Built-in / Yours,
+  errors in red; **Write one with AI**, **Open plugins folder**).
+- **Teammates**: per-project sharing (same state as the sidebar); *Team plan* (in development) with **Contact us**.
+- **Privacy & data**: Anonymous usage statistics · Where your data lives (`~/.gtree`) · *Danger zone*:
+  **Remove gtree…** expands an inline list of what will be removed + "Keep collaboration records and timeline
+  checkpoints" (off by default) + **Remove and quit**.
+- **About**: version; **Update and restart** when an update exists.
+
+## Onboarding
+
+Shown once to new users: a card over a blurred snapshot of the window, six pages — *Welcome to gtree*, *See who
+needs you, at a glance*, *No more collisions*, *Undo any turn*, *Every project on one map*, *Last step: connect Claude
+Code*.
 
 ```
-┌─────────────── 主窗口(冻结的模糊截图 + 遮罩)───────────────┐
-│        ╭──────────────── 640 ────────────────╮              │
-│        │  ╭──────── 动图 600 × 336 ────────╮ │  卡片:圆角 18,半透明 │
-│        │  ╰────────────────────────────────╯ │  + 顶边内高光 + 大阴影 │
-│        │   标题(20pt)                        │              │
-│        │   说明(13pt,固定三行高,翻页不跳)   │              │
-│        │   ● ━ ● ● ● ●     跳过  上一步 [下一步] │              │
-│        ╰─────────────────────────────────────╯              │
-└──────────────────────────────────────────────────────────────┘
+┌──────────── main window (frozen blurred snapshot + dim) ─────────────┐
+│        ╭──────────────── 640 ────────────────╮                       │
+│        │  ╭──────── clip 600 × 336 ────────╮ │                       │
+│        │  ╰────────────────────────────────╯ │                       │
+│        │   Title (20pt)                      │                       │
+│        │   Body (13pt, fixed three lines)    │                       │
+│        │   ● ━ ● ● ● ●      Skip  Back [Next]│                       │
+│        ╰─────────────────────────────────────╯                       │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-- **每页**:上面一段循环动图(不含自然语言,三语共用),下面标题 + 一句说明(三语)。窗口窄 / 矮时卡片和动图等比缩小。
-- **背板**:打开时截一次 gtree 自己的窗口,缩小、模糊、提饱和度后铺满,再叠一层黑色遮罩(浅色 18%、深色 42%)——
-  看起来就是 macOS 的毛玻璃。截图用不了(锁屏时截到白图、窗口还没画出来、出错)时退回**窗口底色 + 35% 遮罩**,
-  卡片换成 94% 不透明,不会出现白屏。引导开着时系统切了深浅色,也退回这种纯色背板(旧截图颜色不对)。
-- **按钮**:左边页码点(当前页拉成胶囊,可点击跳页),右边「跳过 / 上一步 / 下一步」;第 1 页没有「上一步」、
-  最后一页没有「跳过」、主按钮变「开始使用」—— 不出现的按钮位置留空,其余按钮不挪。
-- **键盘**:→ / ↩ 下一步(最后一页 ↩ = 开始使用),← 上一步,Esc / ⌘W 关闭(⌘W 一次关一层,引导是最上面那层)。
-  **点卡片外面不关**(第一次用的人最容易乱点)。引导里按 ⌘, 能打开设置(盖在引导之上),改语言后卡片文字立即换。
-- **动画**:进入时背板和卡片一起淡入、卡片从下方 8px 浮上来;翻页时旧页文字向翻页方向滑出淡出、新页从反方向滑入,
-  动图先淡出再换成新一页的从头播放;页码胶囊宽度跟着过渡。全部是阻尼插值,连按 → 不跳变。
-  系统开了「辅助功能 → 减少动态效果」时只做淡入淡出,动图换成该页的海报静帧。窗口失焦时动图暂停。
-- **什么时候出现**:只对新用户自动弹一次。启动时 `~/.gtree` 里已有 `recent.json` 或 `telemetry-notice-shown`
-  的视为老用户,不弹(静默记为看过),只能从设置面板「重新查看」。看完 / 跳过 / Esc 都记为看过
-  (`settings.json` 的 `"onboarding": 1`);中途退出 app 的,下次启动还会弹。`--snapshot` 截图模式、
-  `GTREE_NO_ONBOARDING=1` 时不弹。
-- **和侧栏底部卡片的先后**:引导开着时更新卡片、匿名统计告知卡片都不出;告知卡片等引导关掉才出现(这时才记「已告知」)。
+- Each page: a looping text-free animation + title + one sentence. Last page: **Later / Back / Connect and start**
+  (or **Get started** if connected). Hidden buttons leave their slot empty.
+- → / ↩ next, ← back, Esc / ⌘W close; clicking outside does not close. Damped animations; *Reduce motion* uses
+  fades and still frames. Falls back to a solid backdrop when the snapshot is unusable.
+- Existing users never get it automatically (replay from Settings); not shown with `--snapshot` /
+  `GTREE_NO_ONBOARDING=1`. Sidebar cards wait until it's closed.
 
-## 欢迎页
+## Welcome page and cloning
 
-**关掉 gtree 再打开会回到关之前的样子**:打开着哪些项目、停在哪个项目、每个项目选中的 worktree 都记着(`open_projects`,
-存在 `~/.gtree/settings.json` 的 `open_projects`;开 / 关 / 切项目和退出时各记一次),从 Dock / Finder 打开时照原样恢复;
-不在了的项目跳过,选中的 worktree 已经删了就停在主工作区。一个都没有才是欢迎页。从终端带仓库参数打开时只开那个仓库。
-截图 / 调试用的临时实例(`--snapshot`)只读不写,免得把用户的记录盖掉。
+No open projects: **Open Folder…**, **Clone Repository…**, recent list (≤8, `~/.gtree/recent.json`). Clone: URL (https
+/ ssh, system credentials) → parent folder → background clone with a progress banner → opens when done.
 
-无任何打开的 workspace(从 Dock/Finder 启动、关掉最后一个 tab)时显示:
-「打开文件夹…」「Clone 仓库…」两个入口 + 最近打开列表(≤8,持久化
-`~/.gtree/recent.json`)。侧栏「项目」的 ＋ 同样含「打开文件夹…/Clone 仓库…/最近」。
+## Start page
 
-## Clone 仓库
-
-欢迎页或侧栏「项目」的 ＋ →「Clone 仓库…」:弹窗输入 URL(https / ssh,继承系统 git
-认证)→ 系统目录选择器选父目录(目标 = 父目录/仓库名)→ 后台 clone,顶部浮动
-横幅显示进度,完成 toast 并自动打开为 workspace。
-
-## 工作台(Overview)
-
-Claude Code 集成**未安装 / 需要更新**时,概要头下面一条提示条:插头(或警告)图标 + 为什么要装 +
-「连上 Claude Code」(原地装好,不跳设置;需要修复时是「修复」)+ 次要的「设置」+ ×(本次运行不再出现)。已连上时不显示。
-开始页上是同内容的圆角卡片(和状况卡同样式):第一行图标 + 说明 + ×,按钮另起一行 —— 那一栏只有 560 宽,挤一行时说明会被压成窄窄一列。没连上用灰色插头,需要修复才用琥珀色。
-时间线没连上时的空状态同样是一句说明 +「连上 Claude Code」。
-
-**一屏回答三件事:谁在等我?哪里会撞车?哪里有没提交的东西?** 其余信息都降级成灰字。
-(行设计与文案由产品 / 设计子 agent 出规格、按截图逐条验收过。)
-
-```
-┌ 10 个 worktree   💬 1 个等你回复   △ 4 个改了同样的文件   • 4 个未提交 ┐
-│ 需要你 1                                                          │
-│ feat/discover-web-vitals-20261012                        等你回复 │ ← 分支(主文字)… 状态词
-│ feat-feed                                    1 个文件别处也在改   │ ← worktree 名(先截)… 事实
-│ 其他 9                                                            │
-│▍release                                                           │ ← 选中:浅底 + 左竖条
-│▍my-website · 主工作区            1 个文件别处也在改  1 个文件未提交 ↓32 │
-│ 没有分支  b388d78                                                 │ ← 游离 HEAD
-│ news-login-wall-tmp                              2 个文件未提交   │
-│ feat/changelog-links-20261005   (灰)                              │
-│ fluid-scale-test                                          已合并  │
-│ ▸ 另有 4 个(无改动或已合并)                                        │
-└────────────────────────────────────────────────────────────────────┘
-```
-
-- **每个 worktree 两行**(56px):**第一行是分支名**(用户靠它认出这条线在干什么),右端最多一个状态词;
-  **第二行是 worktree 名**(灰,空间不够先截它),右边是事实:「N 个文件别处也在改」(琥珀,悬停看和谁、点开文件清单)、
-  「N 个文件未提交」(琥珀)、「已合并」(灰,分支名也变灰)、`↑N ↓N`(灰,悬停看说明)。事实永不截断。
-- **状态词**:合并冲突 / 等你授权 / 出错了(红)、AI 在干活(深青)、等你回复(前景色 —— 答完了等你说下一句,不是卡住)。
-  agent 在做什么、提问原文**不进列表**,悬停状态词看。
-- 没检出分支(游离 HEAD)写「没有分支 + 短提交号」,不显示 git 的 `(b388d78)`。
-- **悬停**:第二行右边的事实让位(仍占位),原位出现「创建 MR / 用编辑器打开 / 打开 AI 终端」三个图标按钮;布局不动、不出行框。
-  右键菜单不变。截图验收用调试开关 `GTREE_DEBUG_HOVER=<worktree 名>`、`GTREE_DEBUG_QUIET_OPEN=1`(只在调试版生效)。
-- **分组**:「需要你 N」= 卡在合并冲突 / 等授权 / 出错 / 等你回复;「其他 N」里别处也在改的、AI 在干活的、有改动的在前;
-  **无改动或已合并的折起来**(「▸ 另有 N 个(无改动或已合并)」/「▾ 收起」)—— agent 复用了已合并的(换上新分支)
-  就不再算已合并,自然回到列表里;agent 那边会被告知有哪些可复用(见 architecture.md「Claude Code 集成」)。
-  只是「别处也在改」不进「需要你」:琥珀是「有风险」,不是「需要你」。
-- **颜色只有四种意思**(`views/tokens.rs`):红 = 需要你、会卡住;琥珀 = 有风险;深青 = AI 在干活(logo 色,不用紫);绿只给 git 的绿(已暂存、新增)。按钮的实心底色照组件库:主操作 primary、不可逆的 danger、其余 secondary。
-  其余一律灰,主色只表示选中。顶部计数只列不为零的,不加底色。
-
-worktree 处于 merge / rebase / cherry-pick 进行中(冲突)时,那一行下面与底部状态栏
-显示红色横幅(「merge 冲突:N 个文件」,triangle-alert 图标),横幅上有
-「中止」(二次确认)与「继续」(自动 `git add -A`,`GIT_EDITOR=true` 防卡
-编辑器)按钮。
-
-**右键菜单按作用域重排**——卡片右键只放「作用于这个 worktree 自身」的操作:
-
-- Push… ▸ Push(新分支自动 `-u`)/ 强制推送(force-with-lease)
-- Pull、Pull --rebase
-- Commit(暂存全部)、Amend 上次提交…、Rebase 当前分支…
-- 切换分支… / 新建分支… / 新建 worktree…
-- 危险区:丢弃未提交改动…(>1 worktree 且非主工作树时追加 删除 worktree…)
-
-Fetch 是仓库级(所有 worktree 共享 .git)→ 主区工具条右侧全局按钮;
-针对某分支 / 某 commit 的操作 → Graph 里右键(见下)。
-操作结果以 toast 反馈(成功绿 / 失败红不自动消失、点击复制完整输出)。
-
-未提交改动面板(当前 worktree,**在右面板的「改动」标签里**,⌃⇧G;方案 D 第 2 步从工作台右栏挪过去,工作台列表占满宽):工作区状态列表(porcelain v2,XY 状态码,
-区分暂存/未暂存/未跟踪/冲突),复选框式 stage/unstage(实心 = 已全部暂存、
-描边 = 部分暂存;点击行切换)。头部两行:标题「未提交改动 · worktree(N)」独占一行,
-「全部暂存 / 全部取消 / 全部丢弃」另起一行(英文、日文标题较长,挤一行会被截成「Change…」);底部提交信息输入(多行,随内容变高 1–4 行,再多在框里滚动;↩ 换行;文件列表放不下时缩,但至少留 3 行)+
-「提交已暂存(N)」只提交暂存区(部分提交)。部分暂存的文件在「暂存区」「更改」两组各一行,每组的状态码只写自己那一边(以前两组都写「MM」,窄格子里折成上下两个 M)。
-
-**按块(hunk)暂存 / 取消暂存 / 撤销**(同 VS Code / GitHub Desktop):点改动列表里的文件,主区域右边的 diff 把**已暂存**(HEAD → 暂存区)和**未暂存**(暂存区 → 工作区,含未跟踪)分开显示,
-部分暂存的文件两份都在(文件标题右边一个「已暂存 / 未暂存」小标签,左边文件列表里已暂存那份名字后面写绿色「已暂存」;从「暂存区」组点进来选已暂存那份)。
-每一块前面一行块标题 `@@ -旧起始,行数 +新起始,行数 @@`(放在这块的上文之前,仅看变更时紧跟折叠行),**悬停这一行**右边出按钮:
-未暂存的块「暂存这一块」「撤销这一块」(撤销不可逆,红底 danger,点了走和「丢弃文件改动」同一个二次确认框,写明哪个文件第几行),已暂存的块「取消暂存这一块」。
-撤销选二次确认而不是「做完给个撤回」:这里的文件常有 agent 同时在写,撤回用的反向补丁过几秒就可能打不回去,确认更可靠,也和文件级的丢弃一致。
-点了之后这一块变淡、按钮换成转圈,做完原地刷新(状态列表和 diff 一起):这块原来的位置留在视口同一高度,接上同一文件的下一块,不跳回顶上(内容不够长时滚动范围会夹住)。
-二进制 / 符号链接 / 冲突中的文件没有块标题,照旧整个文件暂存;界面显示之后文件又被改过(agent 正在写),那一块对不上就不动,提示「已刷新,请再试一次」。
-文件级的「全部暂存 / 全部取消」、行尾 + / − 照旧,做完 diff 也跟着原地刷新。
-
-### 跨 worktree 重叠预警
-
-不同 worktree 同改一个文件的 merge 冲突,提前在工作台暴露:
-
-- **只算至少一边还没提交的**:两边都已提交 = 两条分支各自走远了,合并时 git 自己会说;以前把它也算进来,
-  每张卡都挂着「197 处重叠」,告警就没人看了。工作台不再显示这一类(文件树角标、协作视图照旧)。
-- **写在行里**:「N 个文件别处也在改」(琥珀,悬停看和谁);点它在列表上方展开**文件清单**(再点或点「收起」关掉),
-  ≤20 条、超出截断显示 +N,按严重度排:两边都没提交(红)> 一边已提交、一边还没提交(琥珀)。
-  AI 工具临时建的 worktree(`.claude/worktrees/*`)不参与重叠预警。
-- **每条动作**:
-  - `⇄ 查看对比` → committed 类切到 Diff tab,左右设为两个 worktree 的分支并定位该文件;
-    dirty×dirty 双方都无 rev 可比,改为切到 dirty 方 worktree 展示「工作区 vs HEAD」。
-  - 参与方 chip 只是标签(哪条线 · 改了 / 已提交)。原来的「点 chip 标记优先 worktree」2026-10-14 删掉:入口深、只显示一句
-    建议、不会真让 AI 停下;谁先改由 agent 之间自己商量(B9)。
-- 顶部计数「N 个改了同样的文件」= 有这种风险的 worktree 数。
-
-## Graph(提交图)
-
-- GPU canvas 绘制:节点圆点(HEAD 空心环,跟随当前 worktree)、泳道竖线(`tokens::lane`,8 个降过饱和的颜色,深浅各一套,不含紫 / 靛蓝)、
-  贝塞尔分叉/合并连线。
-- **最多画 14 条泳道**(`graph::MAX_LANES`)。分支多到画不下时**自动挑一部分分支**画:当前分支 → 主分支 → 有 AI 在干活的 worktree 的分支 → 其余 worktree 的分支 →
-  30 天内有提交的,挑到画得下为止(`graph::load_graph_auto`,二分);同一次打开里不重挑(后台拉到新提交时图不换一批)。筛选按钮写现状:
-  自动「筛选 · 189/964 个分支」(不高亮)/ 手动「筛选 · 已选 8 个分支」(高亮)/ 全部「筛选 · 全部分支」;本地和同名远程分支算一个。
-  分支下拉顶上是「自动挑选 / 显示全部分支」两个单选,手动时换成「按你的勾选显示 · 恢复自动」;下面「图上显示的」打勾在前、「未显示 · 最近提交的在前」在后,
-  勾一下就转成手动(起点是此刻显示的那些),当前分支取消不了。手动 / 全部按项目记在 `settings.json` 的 `graph_branches`。
-  仍超出的线(已合并的老分支在合并点之前也占泳道)不画,那一行在最后一列外面留一个灰色空心小点;行分隔线从泳道右边开始画,不从泳道底下穿过。
-- ref 标签视觉语言:本地分支 `git-branch` 图标 / 远程分支 `cloud` / tag `tag`;
-  本地与 origin 同名同指向时合并为一个 synced 标签降噪。工具栏可开关 Tag 显隐
-  (tag 多的仓库降噪)。
-- **分支/tag 标签右键**(作用于该 ref):merge 进当前分支、rebase 到它、push、
-  删除(本地 / 远程 / 两者,均二次确认)。
-- **commit 右键**(作用于该提交):复制 hash、在此创建分支…、打 tag…、
-  cherry-pick、revert、rebase 到此、reset soft/mixed/hard(危险操作二次确认)。
-- 顶部工具栏:搜索框(Cmd/Ctrl+F 聚焦)+ 匹配计数 + 上/下导航;「筛选」展开
-  高级筛选(提交人 / 分支 / 时间段);Tag 显隐开关;Stash 抽屉开关。
-- 滚到底部自动分页加载更老提交;进入 Graph 自动定位当前 worktree 分支。
-- 点击 commit → 底部抽屉阻尼动画展开其改动文件(树 / 列表切换);点文件看
-  行级 diff;可跳转到 Diff tab。
-- 右侧 Stash 抽屉:列出当前 worktree 的 stash 栈,支持暂存 / 应用 / 弹出 / 丢弃。
-
-- **AI 每一轮泳道**:工具条「AI 每一轮」开关(默认开;同排还有「标签 / 已合并分支 / 暂存箱」,都有悬停说明)。最近 3 天里 claude 每轮结束时的工作区(检查点,
-  `refs/gtree/agent/<会话>`)显示成从 HEAD 长出来的提交,标签「claude · 会话前 8 位」(AI 色),
-  标题是那一轮的提问,作者「Claude · gtree 检查点」;点开和普通提交一样看改了什么。检查点不是分支,
-  没有切换 / 合并等右键操作。
-
-## Diff(跨分支/Worktree 对比)
-
-两步可搜索选择对比端(先 worktree 后 branch),显示解析到的具体 commit oid。两端标签是「从 / 到」。
-打开就有内容:默认「从 主分支(本地 main/master,没有就 origin/…)→ 到 当前 worktree」;当前就在主分支上时
-「从」换成另一个非 AI 临时的 worktree。直接启动进 Diff(worktree 还没读出来)时,读出来后补填。
-左侧变更文件列表(目录树 / 平铺切换 + 文件名过滤框)+ 右侧内容区(均虚拟滚动)。
-内容区像 GitHub 的 PR 页:**所有文件连成一长条**(顺序和左边列表一致:树模式目录在前、同层按名字不分大小写,平铺按 git 顺序),一路往下滚就看完全部改动;每个文件顶上一条两行高的标题
-左边的文件列表可收起:头部最左的按钮收成一条窄栏(只剩展开按钮),给代码让出地方,开合走阻尼动画、跨启动记住(Diff、未提交改动、AI 每一轮、旧版快照共用)。内容区右侧留一条 10px 窄边,长行横向滚动时文字和底色停在这里,不贴着右面板的边线。
-(收起箭头、路径、+N -N、「显示全文 / 仅看变更」),文件之间空一行。点左边的文件 = 滚到它的标题;
-点标题收起 / 展开那个文件。二进制 / 过大 / 只改名的文件标题下一行说明。
-每个文件默认「仅看变更」:改动块上下各留 3 行,其余折成「⋯ N 行未改动」;「显示全文」按文件切换
-(改动行红/绿标在原位)。两种模式都有旧/新两列行号。新算出一次 diff 时回到顶上(从提交历史跳来、指定了文件的滚到那个文件)。
-内容区支持字符级拖选,Cmd/Ctrl+C 或右上角浮出的「复制选中」复制(标题、空行、折叠行不进剪贴板)。
-长行不折行,内容区可横向滚动(触控板横滑 / 底部横向滚动条):行号与 +/- 列、文件标题、「N 行未改动」钉在视口左缘不跟着跑。
-「AI 每一轮」的详情、未提交改动详情、旧版快照用的是同一个内容区。工作台「N 处未提交」可跳转到「HEAD vs 工作区」Diff。
-
-## 时间线(原「快照」)—— AI 每一轮
-
-**方案 D 第 3 步起拆成两块**:每一轮的列表在右面板「改动」标签的下半(`render_turn_list`),点一轮在 AI 视图主区域
-打开它的详情(`render_turn_detail`,顶上「← 回到会话」,esc / ⌘W 也关);不再是「改动」视图里的一段。只在列表看得见时
-轮询账本(`timeline_visible`)。下面的整页样子只剩「旧版快照」返回时用。
-
-当前 worktree 上 agent 的**每一轮**(账本 `turns` 表,Stop hook 自动记,保留 30 天)。
-这页的用处是「AI 改了什么、改坏了能退回去」,界面围绕这件事:
-
-```
-┌ AI 每一轮  25                     ⋯ ┬ 把打招呼的逻辑拆到 greet 模块        [↺ 恢复到这一轮] ┐
-│ README 补一下用法          2 分钟前  │ 🤖 拆出了 src/greet.rs,main 只负责读参数。            │
-│ 1 个文件 · README.md                 │ 5 分钟前 · main                                       │
-│ 把打招呼的逻辑拆到 greet…  5 分钟前  ├────────────────────┬─────────────────────────────────┤
-│ 3 个文件 · greet.rs 等               │ 文件列表(同 Diff) │ diff 内容(同 Diff)             │
-│──────────────────────────────────────│ (换了会话画一条线) │                                 │
-└──────────────────────────────────────┴────────────────────┴─────────────────────────────────┘
-```
-
-- 头部是小标题「AI 每一轮 N」(N = 改了文件的轮数,11px 半粗灰,和上半「未提交改动」同一种)+「⋯」菜单;
-  「显示 / 隐藏没改文件的 N 轮」「旧版快照」收在「⋯」里。说明文字只在列表空时出现。
-- 默认只列**改了文件**的轮次;纯问答占大多数,全列出来满屏「没改文件」。
-- 每行两行(48px):提问(截断)+ 行尾时间 /「3 个文件 · root.rs 等」。**不同会话之间画一条分隔线**,同一会话的几轮连在一起;
-  选中是主色浅底,悬停主题灰底。以前每行左边一条按会话分配的彩色竖条,颜色没有意义、和「绿 = 已暂存」「AI 色 = AI 在干活」冲突,用户嫌配色奇怪。
-  会话 id、检查点 hash 不摆出来,对用户没有意义。
-- 提问按人话显示:Claude Code 注入的 `<task-notification>` 显示成「后台任务结束:…」,
-  其他以标签开头的消息只留文字,`[Image #2]` 占位去掉;回复去掉 `**`、反引号等 Markdown 记号。
-- 右侧:提问(最多 3 行)、它最后的回复(默认露 4 行,长了给「展开全部 / 收起」,阻尼动画开合,展开最多 320 高、在里面滚 ——
-  回复里常有表格 / 列表这种真换行,`line_clamp` 管不住,整段铺开会把下面的改动挤没)、时间 / 分支,
-  下面是这一轮的改动 —— 检查点相对上一个检查点(新会话接这个 worktree 最近的检查点,
-  用户提交过就从 HEAD 算),复用 Diff 的文件列表与内容区。纯问答的轮次显示「这一轮没有改文件」。
-- 默认选最近一个改了文件的轮次(纯问答的轮次右边是空的,一进来就看到空白像坏了)。
-- 「恢复到这一轮」点一次变红「再点一次确认恢复」(4 秒内有效):把这一轮动过的文件
-  写回它结束时的样子,别的文件、暂存区、分支都不动。
-- 可见时每 3 秒看一眼账本签名,有新轮次才重读。
-- 「⋯」菜单里的「旧版快照」进入以前 `gtree snapshot` 记的 5 轮(只读查看 + 回滚,不再新增),
-  顶部「回到 agent 时间线」返回。
-
-## 状态栏
-
-当前分支、有未提交改动 / 无改动、加载/拉取状态、「上次更新」绿 tag、一次性
-notice;当前 worktree 有进行中冲突时显示红色横幅(含中止/继续按钮)。
-右侧:这个 worktree 上**开在本窗口以外**的 AI,按所在程序各一项 ——「iTerm 里开着 1 个 AI」
-「另一个 gtree 窗口里开着 1 个 AI」「别的终端里…」(认不出在哪)。点一下在它上方弹出
-这一组的会话列表(问的什么 · 多久前 · 进程号 · 在干什么),选一个:认得出 .app 的切到那个程序(行尾 👁 看对话),
-认不出的打开那段对话的回放(只读,同协作视图「去看看」)。没记进程号又早已失联的旧会话不显示。
-侧栏的机器人图标把这些也算进去,这里说清楚它们在哪。
-
-## AI(第六个 Tab)
-
-右侧是**内嵌终端**,每个 worktree 一个,里面跑真正的 `claude` —— 和在 iTerm 里用
-一模一样:`/` 命令菜单、plan mode、选项提问、`@文件`、授权确认、MCP 全都是 Claude Code
-自己的界面,它更新什么这里自动就有。终端占满主区域;历史会话与搜索不是高频操作,收在标题栏
-「历史对话」按钮(⌘Y)后面,点开是 AI 区顶部的小浮层(见下节)。
-键鼠习惯同 macOS 自带终端 / iTerm2:按住 ⌘ 悬停链接出下划线、⌘+点击打开(程序标的 OSC 8 超链接
-与文字里的网址都认;程序自己用真换行折开的长网址 —— Claude Code 按宽度排版会这样 —— 也接起来认,点哪一截都行)。**图片按住 ⌘ 就能看**:图片文件的路径(`/tmp/x.png`、`~/Desktop/a.jpg`、相对当前目录的)
-和 Claude Code 里粘贴图片显示的「[Image #N]」,按住 ⌘ 悬停就在鼠标右下方浮出预览(360×240 里缩放,下面是文件名和「⌘ 点击看大图」,
-松开 ⌘ / 移开 / 离开终端就收起);⌘ 点击弹出大图(占窗口 80%,下面是完整路径和「在 Finder 中显示」,esc / ⌘W / 点外面关闭);「[Image #N]」按这个 tab 的会话找 Claude Code 存的那张,找不到(被清理了)就说找不到。路径里有空格的只认得空格后那段;⌘←/→ 到行首 / 行尾、⌘⌫ 删到行首、⌥←/→ 按词移动。从 Finder 拖文件进来 = 打进转义好的路径(多个空格隔开)。
-**从右侧文件树把文件 / 文件夹拖到终端那一块的中间 = 在光标处插入路径**(同 VS Code;落点提示写「插入路径」):在这个终端 shell 当前目录(`cd` 过就按新的)之下的写相对路径,
-否则绝对路径;按 shell 规则转义,末尾补一个空格,只插文字、不回车。拖到块的边缘仍是分出一块打开(文件夹不能当标签打开,边缘不接)。
-
-**claude 标签放在标题栏里**(和 Safari / Finder 的标签一样,一行就够,终端多出一截高度):
-AI tab 时主区标题栏不显示 worktree 名 / 分支和 Fetch,换成这个 worktree 的 claude 标签
-(圆角胶囊,当前那个带底色和描边)+ 右侧两个描边圆角按钮。「只看」历史时点任一标签 = 回到实时会话。
-
-```
-┌ (🤖 修登录页 ×)  ⟳ 写测试  ＋                  [🕘 历史对话] [↺ 重启当前] ┐
-│ ▐▛███▜▌  Claude Code v2.1                                              │
-│          Opus 5.5 · Claude Team                                        │
-│ ❯ Try "refactor root.rs"                                               │
-│   gtree (Opus 5.5) ▸▸ auto mode on                                     │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
-- **不自动起会话**:这个 worktree 没有开着的会话(还没开过 / 全关掉了)时,主区域是这条线的**开始页**(见下一节);
-  点「新开 Claude Code」/ ⌘T 才起。起终端时用户的 shell 以 `-lic` 起(读 .zprofile 和
-  .zshrc,PATH 与平时一致),跑 `claude`;claude 退出后留在 shell 里,能接着用或再起。
-- 切 worktree 切到那个 worktree 自己的终端,其他终端在后台照常跑;切回 AI tab 键盘自动给终端。
-- **一个 worktree 可以开几个 claude**,头部一排 tab:每个 tab 是它的状态图标(同侧栏:转圈 =
-  在跑、灰色机器人 = 空闲)+ 话题(claude 写进终端标题的,还没有就是「claude N」),悬停出 ×
-  关掉;＋ 再开一个。侧栏和工作台卡片报的是几个 tab 里最要紧的那个状态。
-- **这台机器上有 Codex 时**(B3),「＋」变成小菜单:「新开 Claude Code / 新开 Codex」;没有 Codex 时一点就开 Claude,
-  和以前一样。Codex 的 tab 标题是「codex N」(Codex 不往终端标题里写话题),状态靠 Codex 的 hook(要连上 Codex)。
-  `GTREE_DEFAULT_AGENT=codex` 让第一个 tab 开 Codex(截图验收用)。
-- 「重启当前」:当前 tab 起一个新的 claude(原来的会话在历史里能接回来)。shell 也退出了,
-  显示「终端已结束」+「重新打开」。全关掉后回到开始页。
-- 从历史「继续这个会话」开在**新 tab** 里,不顶掉正在跑的。
-- 配色跟 gtree:背景、前景用 gtree 当前主题的,ANSI 色按深浅取对应的一套;Claude Code 会
-  查询背景色,所以它自己的主题也会跟着深浅切换。
-- 终端里 `ctrl-p`、`ctrl-f`、`tab` 归 shell / claude(gtree 的这几个快捷键在终端里让路)。
-- 终端本身是独立的 `crates/gpui-term` 包(见 architecture.md)。
-- **手机在用这个终端的尺寸时**(手机上点了「用手机尺寸」,见 mobile.md 第八节):终端按手机的行列**居中**画(四周留空、一圈很淡的细框),
-  顶上一条灰色细提示(手机图标)「手机正在用这个终端 · 点这里收回」,标签名后缀「· 手机在操作」。点提示条、点终端、在终端里按键(⌘ 组合不算)、
-  切到这个终端都会立刻换回电脑的尺寸。手机只是在看(默认)时电脑上什么都不变。
-
-### 主区域分屏(最多 4 块,每块一排标签)
-
-这条线的主页(AI 视图)分成最多 4 块,**每块有自己的一排标签**(终端 / 文件 / 未提交改动 / 某一轮混放),每块的标签栏就是
-它的头部,**所有块的头部一样高、对齐**;顶上那一排的几块的头部兼当标题栏(拖窗口、双击放大,最左那块给红绿灯让位)。
-这条线的主页没有全局工具条了,全局的「历史对话」放在顶上那排里放终端的那块(回放也画在那块),右面板收起后的展开按钮在右上角那块。
-实现在 `views/panes.rs`,布局模型 `views/panes/layout.rs`。
-
-```
-┌ (▣ 终端 ×) ＋          ↺ ◫ ⤢ × [🕘 历史对话]│ (</> main.rs ×) ＋   提交历史 ▭ ◫ ⤢ × ┐
-│ repo $ cargo test …                        │ 1  // main entry                        │
-│                                            │ 2  fn step_0(x: u32) -> u32 { … }       │
-├ (▣ 终端 ×) ＋                    ↺ ◫ ⤢ ×  ─┤                                         │
-│ repo $ █                                   │                                         │
-└────────────────────────────────────────────┴─────────────────────────────────────────┘
-  ↺ 重启当前  ◫ 向右分屏  ⤢ 最大化这一块  × 收起这一块(块窄时 ◫ ⤢ 让位给标签,右键菜单 / 快捷键里都有)
-```
-
-- **打开文件 / 改动 / 某一轮**(文件树、⌘P、⌘⇧F 的结果、跳到定义、前进后退、开始页「看改动」、右面板点一轮),同 VSCode 的编辑器组:
-  焦点块里已经开着就翻到它;焦点块是文档块(当前标签是文件 / 改动 / 某一轮)就**作为新标签加进去**;否则加进**最近用过的文档块**;
-  都没有才把焦点块往右分出一块(55 / 45)—— 焦点块太窄(放不下 320 + 280)或已经 4 块时作为标签加进焦点块。键盘给它。
-  不同的块里可以并排开不同的文件,同一个文件也能开在两块里(各自滚动、内容是同一份:一边改另一边立刻跟着变,存一次就行)。
-  「未提交改动」「某一轮详情」各只有一个,再打开是翻到它。
-- **拖动**:拖一个标签(或从右面板的文件树、「改动」列表里拖文件)到某一块:**边缘**(靠边 1/4)= 在那一边分出一块放过去,
-  **中间** = 并进那块的标签组(文件 = 在那块打开);拖到标签条上某个标签 = 放到那个位置(同一块里就是排序)。拖动时目标处画半透明的
-  一半 / 整块,中间写着「放到左边 / 右边 / 上面 / 下面 / 放进这一块」;已经 4 块时边缘按「放进这一块」处理,写「最多分成 4 块」。
-  拖走的标签让原来那块空了就收起。一块里只有一个标签时拖到自己的边缘不算。拖一块(它唯一的标签)到别的块的对面边缘 = 交换位置。
-  从文件树拖文件是**新开**(不动别处开着的同一个文件):拖到只开着一张图的那块的右边缘 = 右边新开一块放它,两个并排;
-  落点那块已经有同一个文件就翻到它,不多一个标签。
-- **分隔线**:1px 淡灰,悬停 / 拖动时稍深(不用主色、不画粗线)。左右、上下都能拖,每块至少 240 宽 / 120 高;双击回到对半。拖的时候终端先
-  不改尺寸,松手按新大小发一次。窗口窄到某块放不下时只画焦点那一块。
-- **焦点**:点哪块焦点就在哪块;焦点块的标签栏是内容底色,别的块标签栏浅灰底(只靠底色,没有彩色 / 黑色粗线)。键盘、⌘W、⌘T、⌘\ 都作用在焦点块。
-- **快捷键**(只在这条线的主页里;都在菜单「显示」和命令面板里):⌘\ 向右分、⌘⇧\ 向下分 —— 当前标签是文件:新块里再开一份
-  **同一个文件**(VSCode 的拆分编辑器,从原来那份的位置看起,之后各自滚动);否则焦点块有好几个标签就把当前标签挪过去,
-  只有一个就分出一块空的(开始页)并弹 ⌘T 的选择框问放什么(头部的 ◫ 同);⌘⌥←→↑↓ 焦点移到那个方向的块;⌘⇧↩ 最大化当前块 / 还原(临时的,
-  不改分法;最大化时头部右边是「还原」);⌘W 关焦点块的当前标签(文件先收历史栏、有 claude 的终端先确认、回放先退出回放;
-  文件有没存的修改、又没有别处再开着它时先问「保存 / 不保存 / 取消」,收起一块、点标签的 × 也一样),块空了就收起;⌘T 新开会话开在焦点块。每块标签条后面的「+」也开在那块。
-- **右键标签**:向右分屏 / 向下分屏 / 移到另一块 / 最大化这一块(还原)/ 关闭 / 关闭其他文件 / 关闭所有文件(这两项只关这一块里的文件这类标签,终端不动 —— 批量关会一下断掉几个正在跑的会话;没存的照样问「保存 / 不保存 / 取消」,没得关时置灰);文件标签再接文件树那一套(在新窗口打开、交给系统打开、在 Finder 里看…)。
-- **终端标签上的状态小图标**:和侧栏同一套(铃铛闪 = 在等你、转圈 = 在干活、灰机器人 = 开着但空闲、终端 = 只有 shell),每个标签按
-  自己那个会话算 —— hook 报的「等你授权」按 tab 标记对到标签上(标题里看不出),所以一条线开着几个 claude 时一眼看出是哪个在等你。
-- **收起一块**(头部 ×):里面的终端并到旁边那块(不结束 agent),文档关掉。终端标签的 × 是结束那个终端(同以前)。
-- **文件块**:文件名在标签上(悬停看完整路径,有没存的修改时标签上有琥珀色圆点,同一个文件开在几块里都有),保存 / 看改动 / 预览⇄源码 /
-  提交历史 / 在新窗口打开在标签栏右边;**块窄(< 600)、或标签多到和按钮抢地方时只留「保存」和预览切换,其余收进「…」**,分屏 / 最大化按钮也让位(右键菜单、快捷键里有),
-  标签按文件名定宽、绝不压缩(至少 120:图标 + 四五个字 + ×;最宽约 220,再长截断),放不下时标签条横向滚(滚轮也行),
-  换了选中的标签 / 块宽变了会把它滚进可见区 —— 选中的那个永远完整显示,不比没选中的窄。终端 / 文件 / 未提交改动 / 某一轮标签同一套规则。「提交历史」栏跟着当前文件标签。未提交改动的标签写「未提交改动 N」。
-- **在新窗口打开**(文件块头部 ▭、右键菜单):单独一个窗口开这个文件,**能改**,和主窗口里开着的是同一份内容(一边改另一边跟着变,⌘S 存),
-  ⌘W 关窗;窗口回到前台时按磁盘重读(有没存的修改时不覆盖);同一个文件已经开着窗口就拿到前面;图片直接显示;非 UTF-8 的只读。
-- **窄块里的换行**:终端按块宽把新尺寸告诉程序,程序自己重排;代码不换行、横向滚动(⌥Z 可按标签打开换行);
-  Markdown 预览正文换行,**代码块不折、横向滚**;未提交改动在窄块里不显示左边的文件列表;标签至少 120 宽,放不下时标签条横向滚。
-  开始页内容最宽 560、跟着块宽变窄,块矮了从上往下排、可滚(不再居中把顶上裁掉)。
-- **按 worktree 记住**:分法、比例、每块开着哪些标签写进 `~/.gtree/layouts.json`,切线回来原样;重启后结构和文件还原;
-  **退出时开着的终端也原位接回**(`views/session_restore.rs`,每 2 秒记进 `~/.gtree/sessions.json`,崩溃 / 自更新重启同样接得回):
-  claude / Codex / Antigravity 用设置里的启动参数在会话开的目录续接,只有 shell 的在原目录开 shell;agent 标签拿不到会话 id 时先按它自己的提问记录
-  对出是哪段(Antigravity 的 history.jsonl),对不出就开回 shell、下方一条「这里重启前开着 Antigravity,要接回最近的对话吗?」+「接回」;退出时还在干活 / 等授权的,起好、输入框空着时
-  替用户发一句「gtree 刚才重启了…请接着做」。退出时已经**被迫停下**(P1 的中断)的不自动发(额度没恢复、网没好时发了也白发),
-  终端下方一条提示(高 26,深青 `tokens::ai` 的图标 + 灰字 + 深青文字按钮):「重启前做到一半,要接着做吗?  接着做 · 不用了」
-  (This was in the middle of something before the restart. Carry on? Continue · Dismiss / 再起動前は作業の途中でした。続けますか? 続ける · 閉じる)。
-  **点「接着做」才**等它起好时发「你上次做到一半被迫停下了…请接着做」;不点不发,用户自己在这个标签里发过话、点了「不用了」就收起;
-  没理的再重启一次照样问。空闲的什么都不做;标题看不出状态的 agent(agy / Codex)拿不到 hook 状态时按空闲。(提示条是交接 P3 加的)
-  两样都受设置 · 通用「重启后接着做被打断的活」管,默认开;关掉就只接回。⌘Q 的确认框说明重开后会怎样。
-  接不回的(目录没了)那一块和以前一样只留开始页。提交历史、对比、待处理仍是整页,不分屏。
-- 还没做:分开 / 合上的过渡动画;磁盘上的文件被别处改了不会自动刷新正开着的标签(再打开一次 / 窗口回到前台 / 存盘时才发现,同以前)。
-
-### 开始页(这条线没有开着的会话时)
-
-点一条闲着的 worktree(侧栏,任何视图里)就到这里;有任务(转圈 / 铃铛)的直接进对话。形态是常见的 agent 工具空状态,
-回答「这条线现在什么状况、下一步干什么」(`views/start_page.rs`):
+A line with no open session shows this (`views/start_page.rs`): what state the line is in and what to do next.
 
 ```
                     [gtree logo]
                   feat/login-oauth
                      gtree-login
-  ┌──────────────────────────────────────────────┐
-  │ ⑂ 这条分支已经合并了    [删除 worktree] [换一条新分支] │ ← 只列为真的事实,每条配动作
-  │   (MR 已合并时:已通过 MR !4101 合并 [打开 MR] [删除 worktree] [换一条新分支]) │
-  │ △ 2 个文件别处也在改                    [看是哪些] │   (琥珀 = 有风险)
-  │ ✎ 3 个文件没提交                          [看改动] │
-  │ ⇣ 远端有 4 个新提交                         [拉取] │
-  │ ⇡ 2 个提交还没推送                          [推送] │
-  │ ⑂ MR !4198 未合并                         [打开 MR] │ ← 平台上查到的;关掉的写「已关闭」+ [创建 MR]
-  │ ⑂ 还没有 MR                              [创建 MR] │ ← 查不到 MR(或没装 glab / gh)时按「比 main 多提交」猜
-  │ ⇣ 比 main 落后 12 个提交              [变基到 main] │ ← 有未提交改动时置灰,悬停「先提交改动」
-  └──────────────────────────────────────────────┘
-   [新开 Claude Code] [新开 Codex] [打开终端] [打开文件]
-        新开会话 ⌘T · 历史对话 ⌘Y · 显示 / 隐藏文件 ⌥⌘B · 改动 ⌃⇧G
+  ┌──────────────────────────────────────────────────────────────────────┐
+  │ ⑂ This branch has been merged    [Delete worktree] [Start a new branch] │
+  │ △ 2 files are also being changed elsewhere                [See which] │
+  │ ✎ 3 files not committed                                [View changes] │
+  │ ⇣ 4 new commits on the remote                                 [Pull] │
+  │ ⇡ 2 commits not pushed                                        [Push] │
+  │ ⑂ MR !4198 · Not merged                                    [Open MR] │
+  │ ⑂ No MR yet                                              [Create MR] │
+  │ ⇣ 12 commits behind main                          [Rebase onto main] │
+  └──────────────────────────────────────────────────────────────────────┘
+   [New Claude Code session] [New Codex session] [Open terminal] [Open a file]
+   New session ⌘T · History ⌘Y · Show / hide files ⌥⌘B · Changes ⌃⇧G
 ```
 
-- 顺序按「下一步最可能做什么」:还要不要这条线(已合并)→ 欠着的(同改、未提交)→ 同步(拉取、推送)→ 交出去(MR)→ 落后主分支。
-- 「还没有 MR」「比 main 落后」要和主分支比(`git_ops::vs_default`,后台算、30 秒内不重算,推送 / 拉取 / 变基后重算);
-  没算出来前显示「正在检查这条线…」,**绝不提前说「是最新的」**。主工作区不显示这两条。
-- **MR 以平台为准**(`gtree_core::mr`,走本机的 glab / gh,见 architecture.md「分支的 MR」):MR 已合并而 git 没看出来
-  (squash 合并、还没拉取)也算已合并,并进「已合并」那一条;查到 MR(开着 / 关掉的)就不再猜「还没有 MR」,
-  关掉的照样说出来,免得又建一个。
-- 什么都不欠:「✓ 这条线是最新的,没有要处理的事」。
-- **变基 / 改写过提交后和远端分叉**(领先、落后都有,且远端独有的提交改动本地都有,`git_ops::rewritten_vs_upstream`):
-  「远端有新提交 / 还没推送」两条合成一条琥珀色的「变基后和远端的这条分支不一致了 [推送(覆盖远端)]」(`--force-with-lease`,先确认)。
-  不合的话,拉取会把变基前的旧提交合并回来、推送会被拒。远端有本地没有的改动(别人推了新东西)时不算,照常显示拉取 / 推送。
-- 「看改动」:右面板切到「改动」,**主区域直接打开这条线的 diff**(工作区 vs HEAD,左文件右内容,同 Diff 视图;「← 回到会话」/ esc / ⌘W 关)。
-- 「打开文件」用 gtree 自己的编辑器:右面板切到「文件」,再弹出 ⌘P 找文件,挑一个在主区域打开(能改能存)。不提供外部编辑器入口。
-- 「新开 Codex」只在这台机器装了 Codex 时出现。「看改动」打开右面板的「改动」标签;「看是哪些」(同改清单)目前去工作台。
+- Only true facts, each with its action, ordered: merged → overlap, uncommitted → pull, push → MR → behind main.
+- MR state comes from the platform via local `glab` / `gh` (`gtree_core::mr`); a merged MR counts as merged even after
+  a squash ("Merged via MR !4101"). "No MR yet" and "behind main" are computed in the background; until then
+  "Checking this worktree…" (never a premature "up to date"). Neither shows for the main worktree.
+- Diverged after a rebase: one amber line "Rebased: differs from the remote copy of this branch" + **Push (overwrite
+  remote)** (`--force-with-lease`, confirmed). **Rebase onto main** is disabled with uncommitted changes.
+- Nothing pending: "Up to date — nothing to do here". **View changes** opens the line's diff in the main area;
+  **Open a file** opens ⌘P. *New Codex session* appears only when Codex is installed.
 
-### 历史对话浮层(⌘Y 或「历史对话」按钮,只在 AI 视图)
+## Worktree home: AI terminals
 
-形态照 VS Code Quick Pick / ChatGPT ⌘K(调研过 ChatGPT、Claude、Cursor、VS Code、Zed、Warp、Raycast、Linear、
-Safari、Claude Code `/resume`:几乎都不在选择器里放预览,↩ 就是打开):AI 区顶部居中的小浮层,宽 640(AI 区更窄时两边留 16),
-贴着标签条下沿;高度随条数、最多露出 10 行再滚动。**只盖 AI 区**(很淡的遮罩:浅 8% / 深 20%),侧栏和文件面板不动。
-点外面 / esc / ⌘W / 再按 ⌘Y 关闭,键盘还给终端。**不带预览、打开和上下移动都不读会话** —— 想先看一眼用「只看」。
-搜索框右边「⑂ 当前 worktree」开关(或 **⌘E**):只看在眼下这个 worktree 里聊过的(工作目录归到最长前缀的 worktree,
-套在主 worktree 里的 AI 临时工作区不算主的),搜索结果也一起筛;开着是选中底色,跨启动记住,切了 worktree 再打开就跟着换。
+Embedded terminals (`crates/gpui-term`) run the real `claude`, Codex, etc. — their own UI, unchanged.
 
 ```
-┌ 🔍 搜索历史对话…                                                     ┐
-├──────────────────────────────────────────────────────────────────────┤
-│ 今天                                                                  │
-│ gtree 关闭后后台进程残留与通知                       别处开着   刚刚 │
-│▌关闭统计按钮展示                                  [只看]   6 小时前 │ ← 高亮;悬停才出「只看」
-│ 昨天                                                                  │
-│ 统一左侧栏 icon 样式                                          1 天前 │
-├──────────────────────────────────────────────────────────────────────┤
-│                                                  ↩ 继续 · ⌘↩ 只看 │
-└──────────────────────────────────────────────────────────────────────┘
+┌ (🤖 fix login ×)  ⟳ write tests  ＋                   [🕘 History] [↺ Restart] ┐
+│ ▐▛███▜▌  Claude Code v2.1                                                   │
+│ ❯ Try "refactor root.rs"                                                    │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **每行一行**(32px):标题(压成一行、截断)+ 行尾灰字:分支(只在和当前 worktree 分支不同时写)、
-  「开着」(开在 gtree 某个标签页里)/「别处开着」(开在 iTerm 等别的终端里)/「后台」(`claude -p` 等无头模式跑的会话,
-  jsonl 每条记录的 `entrypoint` 都是 `sdk-*`;还在跑时是「后台运行中」;老记录没有这个字段,不标)、多久前。
-  按今天 / 昨天 / 近 7 天 / 更早分段,滚动时吸顶。
-- **标题**:Claude Code 起的标题;没有(无头会话不起标题)就用首条提问,但跳过派活的开场白 —— 开头是【…】的用括号里的,
-  「你在 /Users/…(分支 …)工作,由 … 派来。」这类取「派来」后面的半句或下一句(去掉「任务:」标签);开头不是开场白的提问整段照旧。
-- **「开着 / 别处开着」怎么认**(`session_places`):hook 按会话写的状态文件。标签标记对得上本进程开着的标签 = 开着;
-  标签标记是本进程的、标签却已经关了 = 残留,不算;其余 = 别处开着。状态文件里记了 agent 进程号的**只看进程**:还在(且可执行文件路径
-  看得出是 claude / codex,防进程号被复用)就一直算开着、哪怕一天多没动静;进程没了就清。没记进程号的才按一天没动静清。
-  没装 hook 时,从历史续接起的标签自己记着续的是哪个会话,再按 ↩ 也是切过去。
-- **默认高亮**第一条能接着聊的(跳过开着 / 别处开着的),保留上次的搜索词。
-- **键盘**(光标一直在搜索框):↑↓ 选;**↩ = 继续这个会话**(「开着」的切到那个标签页,「别处开着」的只能只看);
-  **⌘↩ = 只看**:关掉浮层,在主区域打开只读回放(从搜索打开的带上搜索词、定位到命中,查找栏在回放头部下面)。
-  底部一短句随高亮那条变:「↩ 继续 · ⌘↩ 只看」/「↩ 切过去 · ⌘↩ 只看」/「↩ 只看」。
-- **鼠标**:悬停移动高亮(不滚动);单击 = ↩;行尾悬停出「只看」小按钮。
-- **搜索时**取消分段,一个会话一行(52px):标题 + 一行命中片段,命中词加粗(不上彩色)。
-- 空状态:「这个仓库还没有对话 ⌘T 新开一个」;搜不到:「没有找到「xxx」」。
-- 调试版截图开关:`GTREE_DEBUG_HISTORY_OPEN=1`(启动就打开)(AI 视图本来就不自动起 claude,截图不用再关)。
+- **Never auto-started**: ⌘T or a start-page button starts a session. The shell runs with `-lic` (your normal PATH);
+  when the agent exits you stay in the shell.
+- **Tabs** in the title bar: status icon + topic from the terminal title (or latest prompt for agents that don't set
+  one). ＋ / ⌘T opens a picker: New Claude Code session / New Codex session / Open terminal. **Restart** starts a new
+  session in the tab; when the shell exits: "Terminal exited" + **Reopen**.
+- Each worktree has its own terminals; others keep running in the background. Colors follow gtree's theme.
+- **⌘-hover / ⌘-click** opens URLs, OSC 8 links and existing `path:line` references (hard-wrapped URLs are joined).
+  Image paths and Claude Code's "[Image #N]" show a preview on ⌘-hover and a large view on ⌘-click.
+- macOS editing keys: ⌘←/→, ⌘⌫, ⌥←/→. Files dropped from Finder type escaped paths; dragging from the file tree into
+  the middle of a terminal pane inserts the path at the cursor ("Insert path").
+- **Phone size**: when a phone takes over the size ([mobile.md](mobile.md)), the terminal draws centered at the phone's
+  size with the bar "Your phone is using this terminal · Click here to take it back"; clicking, typing or switching to
+  it takes it back.
 
-主区域的「只看」回放:
-- 列出在本仓库**任一 worktree** 里发生过的 Claude Code session(含终端里跑的),
-  最近的在前。
-- 按**今天 / 昨天 / 近 7 天 / 更早**分段(按本机时区的日历日,看最后一次说话的时间),空的段不出现。
-  分段标题和会话行同高(`uniform_list` 等高),标题贴底,上面空出的部分正好隔开上一段。搜索结果不分段。
-  **滚动时分段标题吸顶**:这一段的标题滚出顶部后,顶上一直写着它(`sticky_day`,按滚动位置算);
-  下一段的标题顶上来时把它往上推走,两条不叠。
-- 第二行:多久以前 · 提问数 · 分支。`1/77 问` = 这个 session 只有一部分在本仓库
-  (比如从上级目录启动),77 问里有 1 问是在这里提的。
-- 「只看」是**只读回放**:一个只显示的终端,整段对话排成和 Claude Code 一样的样子
-  (`❯` 提问、`⏺` 回复和工具调用、`⎿` 结果、改文件的红绿 diff;长输出只留前几行)。
-  能选中复制,↑↓ / PageUp / PageDown / Home / End 翻页。结果没回来的工具调用标注
-  「会话在它执行时结束了」。
-- 头部的**「继续这个会话」**:切到它所在的 worktree,**新开一个 tab** 在**会话开的那个目录**里跑
-  `claude <设置里的启动参数> --resume <id>`(Codex 的是 `codex resume <id> <启动参数>`),键盘给终端。
-  目录必须是开的那个:Claude Code 按开的目录存会话记录(`~/.claude/projects/<目录>/`),会话里 `cd` 到别的 worktree 之后
-  记录里的 cwd 跟着变,在那里 `--resume` 找不到会话。标签放进开的目录所在的 worktree(从上级目录开的就放进最后所在的那个)。
-  这个会话**本来就开在 gtree 的某个终端 tab 里**的,切到那个 worktree 的**那个 tab**(不一定是当前 tab),不再新开。
-  认法是 hook 上报带回来的 tab 标记(`session_tab`),不是「这个 worktree 有没有活着的终端」——
-  会话可能开在 iTerm 里,而这个 worktree 恰好也开着一个 gtree 终端。
-- **双击**历史列表(或搜索结果)里的一行 = 「继续这个会话」,不用先单击看回放再点按钮。能不能续接要等回放读完才知道,
-  所以记下来、读完再接(`resume_history_on_load`);不能续接的就停在回放上,头部照常显示「只读」和原因。
-  不能续接时按钮换成灰色「只读」,悬停说原因:
-  - 会话正开在 gtree 之外的终端里(hook 状态里挂着这个 session id,但没有哪个 gtree tab 对得上)—— 两个进程写同一个会话会交错;
-  - 无头会话(`claude -p`)还在跑 —— 等它跑完;
-  - 会话开始时所在的目录已经删了(`--resume` 要在那里跑)。
-  从浮层按 ↩ 却接不了时,另弹一条提示说原因(不然看起来像「按了没反应」)。浮层关掉后焦点交给焦点块(回放时是根视图),⌘Y 等照常。
-- **搜索历史对话**(浮层顶部):在当前仓库全部 worktree 的会话里搜「提问 + 回复」,
-  输入即出结果。空格分隔多个词 = 都要出现;英文不分大小写。工具输出、thinking 不参与
-  搜索(太吵)。清空搜索框回到会话列表。
-  - 结果**一个会话一行**,分三层:标题(加粗)+ 右侧灰字「N 处」→ 元信息(灰、小)→
-    最近一处的两行片段(收在浅底块里,灰字,只有命中词加粗)。行间有分隔线。
-    顶部「7 个会话 · 共 19 处」。不平铺每条命中 —— 那样同一会话的几处会被看成好几个会话。
-  - 从搜索结果「只看」时,头部下面多一条**查找栏**「hono · 2 / 13 · ↑ ↓」:回放终端里同样的词全部
-    高亮(黄底),当前那处橙底、滚到屏幕上三分之一;↑↓ 在几处之间跳(首尾循环)。
-    终端里的命中数会比列表多 —— 列表只算提问和回复,终端里工具调用和输出也算。
-- worktree 列表加载完成、增删 worktree、切换 workspace 时自动刷新(按路径集合比较,没变就不刷);进入 AI tab 时再增量刷一次,让刚结束的会话出现。
+### Split panes
 
-## 待处理(原「协作」,第七个 Tab)
-
-跨项目的视图,第一屏只回答一个问题:**现在有没有要我处理的事**。设计见 [agent-network.md](agent-network.md)、
-取舍见 todo A5。这一屏隐藏单仓库的文件面板和状态栏,标题栏「待处理 · N 个项目 · M 个 worktree · K 个 AI 在干活」
-(K 只数真在干活的,在等你的不算)。
-
-(这一页由产品子 agent 按 impeccable 的评审框架审过、定了形态和三语文案,截图逐条验收。)
+Up to 4 panes, each with its own tab strip (`views/panes.rs`).
 
 ```
-┌ 待处理 ─────────────────────────────────────────────────────────┐
-│  2 件事在等你                                                    │
-│ ┃🔔 web / feat-oauth 答完了,等你回复                12 分钟前┃ ← 红色浅底,整行可点 │
-│  也许要留意                                                      │
-│   ⏱ api / api 已经 25 分钟没有动静                       [✓]←悬停 │
-│   💬 web / main 的 AI 回答了你的问题                (点开就地展开) │
-│  正在干活                                                        │
-│   ⟳ web / web  给时间线加恢复按钮                                 │
-│      └ 正在问 api / api:登录接口返回哪些字段                       │
-│  ▸ 项目关系图                                                    │
-├────────────── 展开后占满下面剩余高度,自己平移缩放 ──────────────┤
-│ [━ 依赖  ━ AI 之间正在说话]                                       │
-│   [卡片]──▶[卡片]                                    [− 72% + ⤢] │
-└──────────────────────────────────────────────────────────────────┘
+┌ (▣ Terminal ×) ＋        ↺ ◫ ⤢ × [🕘 History] │ (</> main.rs ×) ＋     History ▭ ◫ ⤢ × ┐
+│ repo $ cargo test …                          │ 1  // main entry                       │
+├ (▣ Terminal ×) ＋                  ↺ ◫ ⤢ × ──┤ 2  fn step_0(x: u32) -> u32 { … }      │
+│ repo $ █                                     │                                        │
+└──────────────────────────────────────────────┴────────────────────────────────────────┘
+  ↺ Restart  ◫ Split Right  ⤢ Maximize Pane  × Close Pane
 ```
 
-- **整行可点,没有「打开 →」这类文字按钮**:点了去它的会话(gtree 里开着的切到那个终端标签,别人终端里的打开只读回放);
-  悬停整行变色,提示「去回复它 / 去看看」。次要操作(知道了 / 看对比 / 交给我的 AI)是**悬停才出现的图标按钮**,
-  顶替时间的位置。键盘:列表可聚焦,↑↓ 选行(主色描边)、↩ 等于点这一行、⌫ 收起(只对能收起的行)。
-- **在等你 / 出错了 / 和队友撞到同一处 / 队友留话**:红色浅底,按等了多久排;进侧栏导航项的**红色数字角标**。
-  出错了可以「知道了」;在等你的不能收起(它真的在等)。有说明时只写「地点 + 说明」(「web / x 答完了,等你回复」),不再重复「在等你」。
-- **agent 被迫停下**(交接 P1,`views/stopped.rs`;Claude Code 的 `StopFailure`):一行「会话名 · 那一句」——
-  「额度用完 · 5:00 恢复」「网断了,停在半路」「登录过期了」「账号暂时用不了」「对话太长,停下了」「那边出错,停下了」
-  (限流和别的错误合并成最后这句;没有结构化错误的 agent 也说「中途停了」,不猜原因)。图标按原因(计时器 / 云 / 锁 / 盾 / 对话 / 感叹号)。
-  **断网、额度还没到点的是琥珀,放在「也许要留意」、不计数**;到点后额度那条转红、进上面这组。其余的红、进角标。
-  同一种额度 / 账号问题同时出现在几个会话上,合成一行「2 个 agent 账号暂时用不了」(角标也只算一个),点它去第一个。
-  恢复时间按系统 12 / 24 小时制:今天「5:00 恢复」、明天「明天 5:00 恢复」、更晚「11月22日 5:00 恢复」。
-- **也许要留意**(不进角标),都能「知道了」收起、情况变了再出现:
-  - 两条线改了同一批文件(只要两边都还没提交的),按「哪几条线」合成一行,最多 3 组;
-  - 报「在干活」却 10 分钟以上没有任何更新(只陈述「已经 N 分钟没有动静」);
-  - 一个 AI 等另一个 AI 回答 6 分钟以上(「web / main 在等 api / api 回答,8 分钟了」,一小时内的);
-  - 你在关系图上问的 AI 回答了(「api / main 的 AI 回答了你的问题」,一天内的):点开就地展开回答,能复制;
-  - 给空闲的会话留了话、10 分钟还没送到(它不在上面任何一行里,挂在行下就看不到):点了切到那个会话去催。
-    **只列值得你去催的**:gtree 代发的 `[自动]` 通知不列(对方下次开口自然收到),对方会话已经结束的不列
-    (永远送不到,点进去只有空的开始页 —— 用户报过一屏这种行)。
-- **正在干活**:和上面同样的整行;**AI 之间的往来挂在当事那一行下面**(灰字):它正在问谁(「正在问 X:…」)、
-  谁给它留了话(还没送到的 —— 只算收件会话还开着的,结束了的永远送不到、这一行上跑的已经是别的会话了;和 20 分钟内送到的)。**不再有「AI 往来」右栏** —— 右栏是一份日志,用户要自己去对是哪一行;
-  「查看」、recall 这类 AI 自己查资料的调用一律不上界面。提问摘要去掉 Claude Code 的占位(`[Image #3]`、`[Pasted text …]`)。
-- **空状态**:没连上 Claude Code →「还看不到 AI 在干什么」+「连上 Claude Code」(不说「一切正常」,那是骗人);
-  连上了、没事 →「一切正常」+ 几个 AI 在干活 + 一句「以后有事会出现在这里」,一个都没在干活时多一个「去 AI 页开一个 →」。
+- Terminals, files, uncommitted changes and AI turns mix as tabs; all pane headers align, top ones double as title bar.
+- **Opening** a document reuses an existing tab, else adds to the focused (or last used) document pane, else splits
+  right. The same file can be open in two panes (shared buffer).
+- **Drag** a tab or a file: pane edge = split there, middle = join ("Move here"), tab strip = insert. Max 4 panes.
+- **Dividers** drag to resize (min 240×120), double-click = 50/50. Focused pane has the content-colored tab strip.
+- ⌘\ / ⌘⇧\ split (a file tab duplicates the file), ⌃⌘ + arrows focus, ⌘⇧↩ maximize, ⌘W closes the tab (unsaved files
+  ask **Save / Don't Save / Cancel**). Tab menu: Split Right / Split Down / Move to Other Pane / Maximize Pane / Close /
+  Close Other Files / Close All Files (never batch-closes terminals).
+- Terminal tabs show per-session status icons. Closing a pane moves its terminals to a neighbour.
+- File panes: amber dot = unsaved; Save, View changes, Preview/Source, History, Open in New Window (narrow panes keep
+  only Save and preview, the rest in "…"). Tabs are 120–220 px and the strip scrolls. **Open in New Window** edits the
+  same buffer in its own window.
+- **Persisted per worktree** (`~/.gtree/layouts.json`). Terminals open at quit reopen in place
+  (`views/session_restore.rs`): agents resume in their start directory; working ones are asked to carry on; ones that
+  were forced to stop show "This was in the middle of something before the restart. Carry on? Continue · Dismiss".
+- History, Compare and Inbox stay full-page.
 
-**「▸ 项目关系图」展开后**(开合用同一个名字、靠箭头表示),事情列表最多占一半高度、自己滚,下面整块是关系图:
+### Conversation history (⌘Y)
 
-- **卡片**:项目名 + 依赖说明;一行一个 worktree:claude 状态图标(同侧栏)、名字、分支(agent 在干活时换成它在做的事)、
-  改动数 / ↑未推送 / ↓待拉取。超过 6 个时只显示值得看的,其余收成「还有 N 个」。
-- **排版**:有依赖关系的分层排在上面,被依赖的在右边(列号压紧:互相依赖成环时不会空出几列);和谁都不相连的排成网格放在下面。
-  根目录「/」这种不是项目的不进图。
-- **连线**:依赖 = 灰色箭头(手动声明的是虚线);**只画正在进行的「问 / 留话」**,AI 色(深青)加粗、目标端一个实心点,结束了线就消失。
-  不做流动动画(GPUI 的「请求下一帧」唤醒整个根视图,会整窗按刷新率重画)。
-- **图例**只两项:依赖、AI 之间正在说话。
-- **缩放 / 平移**(地图的习惯):默认按视口宽高一起自适应(40%–100%);双指滑动 / 滚轮平移;捏合、⌘ + 滚轮**以指针为中心**缩放;
-  拖空白处平移(从卡片上按下不平移);**双击空白处**整张放进窗口;⌘= / ⌘- / ⌘0。工具条在图区**右下角**「− 百分比 + ⤢」,
-  点百分比回到 100%。截图验收用调试开关 `GTREE_DEBUG_GRAPH_OPEN=1`(只在调试版生效)。
-- **在任意 worktree 开工**:悬停一行,行尾浮出「在这开工」;点一下 → 底部浮出居中的输入框。**↩ 新开会话**;
-  **⌘↩ 问它的 agent**(由它会话的分身回答,回答出现在上面「也许要留意」里);**esc** 关闭。
-- **去看看**:那一行上有 claude 会话时,行尾浮出的换成「去看看」。打开前 AI tab 先显示「正在打开它的对话…」占位,
-  **不渲染实时终端** —— 否则会在那个 worktree 自动起一个 claude。
-
-### agent 被迫停下的其他位置(交接 P1)
-
-同一份数据(hook 写进状态的 `interruption`,界面只读 agent_watch 快照)在这些地方出现,颜色同上(琥珀 = 断网 / 额度没到点,红 = 要你处理):
-
-- **终端标签**:图标换成原因图标,标签名后带短标记「终端 · 额度用完」(英 Out of usage / 日 上限到達;连不上、要重新登录、账号用不了、对话太长、中途停了)。
-- **侧栏**:一条线只有一个 agent 时,行尾是原因图标,第二行(平时是分支名)换成那一句「额度用完 · 17:08 恢复」;
-  几个 agent 时写在各自的会话子行上「终端 · 登录过期了」(和名字同一段截断 —— 分两段时选中那行的名字被画成「…」)。
-- **终端下方一条提示**(一行、26px、截断,不加按钮):原因图标 +「额度用完 · 17:09 恢复」+ 灰字「怎么办」——
-  恢复后对它说「继续」/ 网络好了对它说「继续」/ 在这个终端里输入 /login / 检查 AI 账号或供应商设置 / 输入 /compact 后说「继续」,或新开一个 / 对它说「继续」再试一次。
-  终端占提示条上面的部分(出现时终端少一行,一次 SIGWINCH)。
-- **电脑通知**:标题 = 会话名,正文 = 那一句 + 换行 +「怎么办」。断网不发;额度用完的停下时一条,到点再发一条「额度恢复了 · 对它说「继续」接着做」;
-  同一种额度 / 账号问题同一轮里出现在几个会话上只发一条「3 个 agent 额度用完 · 5:00 恢复」。启动时已经停着的不补发。
-  到点转红 / 发「恢复了」靠**一个**定在最早恢复时刻的定时器(没有等恢复的会话就没有它)。
-- **手机**:要你处理的(红)进「等你」,一张「去终端里处理」的卡(标题是那一句、正文是「怎么办」,按钮「在终端里回答」);
-  琥珀的不进「等你」,在「全部」里那一行写原因。文字按手机自己的语言和 12 / 24 小时制。推送同电脑通知(断网不推、额度到点再推一次)。
-- **清除**:只有用户再对它说话(下一次 UserPromptSubmit),以及会话结束 / 关标签。重启后接回、到点、网络恢复都不清 —— 到点只是变红。
-- 笼统的「出错」状态统一改叫「中途停了」(Stopped / 途中停止),不和上面的原因并存两套说法。
-
-### 换谁接着做(交接 P2,`views/handoff_card.rs`,产品评审定稿 2026-11-30)
-
-界面上只说「换谁接着做」「接着做」,不出现「任务」「交接包」「#id」「帮手」。
-
-- **入口**:被迫停下时终端下方提示条最右「换谁接着做?」;任何跑着 agent 的终端标签右键「换谁接着做?」;
-  agent 调 MCP `handoff` / 用户在终端敲 `gtree handoff codex`(界面开着时)。三者同一张卡。
-- **决策卡**挂在那个终端下方(提示条展开的样子,终端让出高度);那个终端不在眼前(别的线、没有终端)时浮在右下角(委派卡片的位置)。
-  - 标题「换谁接着做?」(Who should continue? / 誰に続けてもらう?);副标题:被迫停下 = P1 那句「Claude Code 额度用完 · 17:00 恢复」(颜色同 P1);
-    agent 主动交出 =「Claude Code 想交给 Codex 接着做」;用户自己点 = 不写。
-  - 「手上的事」:第 1 行目标原话(截断);第 2 行「还剩 3 步 · 7 个文件没提交 · 停在:写测试」(没有的段落省略)。
-  - 候选:装了的 agent 各一行「1 · 图标 · Codex · 可以接着做」;额度 ≥70% 写「额度已用 85%」,≥90% 琥珀;没登录写「还没登录(点开终端登录)」;
-    没装的不列,原 agent 不列。被迫停下时最后一行是原 agent「Claude Code · 等它 17:00 恢复 / 在它的终端里重新登录 / 等网好了」,点它 = 关卡片。
-  - 推荐项不加徽标:默认选中(主色描边)+ 行尾灰字理由「它点名的」/「上次选的」;都没有时选第一个能用的。
-  - 勾选项「这个项目以后不再问,直接交给 Codex(仍会通知你)」:之后这个项目经 MCP / 命令来的请求直接交,弹一条提示。
-  - 主按钮「交给 Codex 接着做」;原 agent 还在干活时「停下 Claude Code,交给 Codex」(批准时先在它的终端里按 Esc,不再另外确认)。
-  - 底部「↩ 确定 · 1–2 选 · Esc 先不换」;纯键盘可用(数字键选、↑↓、↩、Esc),关卡片后焦点还给那个终端。候选状态打开时后台读一次(有 60 秒缓存),读完前显示「正在看谁能接着做…」。
-- **接手之后**:同一条线新开一个标签「codex 2 · 接手」(首句是交接说明);原标签图标变灰、名字「终端 · 已交给 Codex」,
-  下方提示条「已交给 Codex 接着做 · 去看看」(点了切到新标签);侧栏会话子行原 agent 那行灰掉写同样的后缀。原标签关掉后新标签的「· 接手」去掉。
-- **交回**:原 agent 恢复(额度到了恢复时间)且接手方空闲时,接手方终端下方一条「Claude Code 恢复了,可以交回 [交回 Claude Code] [留给 Codex]」,
-  待处理「也许要留意」一行(不计数、不推手机),发一条电脑通知「Claude Code 恢复了 · 要交回给它接着做吗?」。「留给」= 不再提;交回走同一个交接(反方向)。
-  断网 / 登录的「恢复」要 P4 的检测,现在只认额度到点。
-
-## 委派请求卡片(别的 agent 请你批准)
-
-agent 要在另一条线新开 agent 干活(`open_agent_tab` / 插件 `delegate`)、或要给某个标签里的 agent 发话(`send_to_tab`)、
-或请你确认一件事(`request_approval`)时,窗口**右下角**浮出一张卡片(宽 380,不挡主界面操作):
+A quick-pick at the top of the AI area (640 wide, ≤10 rows); dims only the AI area. esc / ⌘W / ⌘Y closes.
 
 ```
-┌ 🤖 委派请求                         还有 1 个 ┐
-│ gtree / main 的 agent 想在 gtree / feature    │
-│ 启动 Claude Code,把下面的任务交给它:          │
-│ ┌──────────────────────────────────────────┐ │
-│ │ 交给它的原话(等宽,最高 180,超出滚动)       │ │
-│ └──────────────────────────────────────────┘ │
-│ 批准后也会替你回答「信任这个目录」提示(小字)    │
-│   [以后不再问]           [拒绝] [批准并开始] │
-│                          ⌘↩ 批准 · ⌘. 拒绝 │
-└──────────────────────────────────────────────┘
+┌ 🔍 Search conversations…                               [⑂ This worktree] ┐
+├──────────────────────────────────────────────────────────────────────────┤
+│ Today                                                                    │
+│ Leftover background processes after quit       Open elsewhere  just now │
+│▌Hide stats button                              [View only]       6h ago │ ← highlighted
+│ Yesterday                                                                │
+│ Unify sidebar icon style                                         1d ago │
+├──────────────────────────────────────────────────────────────────────────┤
+│                                              ↩ Continue · ⌘↩ View only │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- 一次只显示最前面那张,其余的数字写在右上角;拒绝后发起的 agent 收到「用户拒绝了,先问问用户怎么安排」。
-- ⌘↩ 批准 / ⌘. 拒绝只对**已经在最前面显示满 1 秒**的那张生效(卡片是突然弹出来的,正在别处按 ⌘↩ 的那一下不算批准,照常交给别处)。
-- 发起的 agent 不等了(用户在它那边按了 Esc)卡片自动消失;你不在 gtree 前面时同时发系统通知。
-- 「以后不再问」(原「这个来源总是允许」)= 批准并记住「来源项目 → 目标项目」这一对:之后这个来源的 agent 在目标项目开标签、给它自己开的标签发话不再弹卡片,
-  而是右上角一条轻提示「已直接委派(你选过以后不再问)」(层数、个数上限照样查);设置 →「插件」下列出这些「来源 → 目标」,可撤销。
-- gtree 认不出是哪个 agent 发的请求:卡片多一行琥珀色小字「认不出来源,请仔细看清内容」,也不出「以后不再问」。
-- 批准「开标签」后新标签出现在那条线的终端标签里(侧栏那条线下面多一行 agent),当前视图不跳走。
+- Rows: title + branch (if different), **Open** / **Open elsewhere** / **Background** / **Running in background**, age;
+  sections Today / Yesterday / Previous 7 days / Older. **This worktree** (⌘E) filters.
+- **↩ continue** (switches to the tab if already open), **⌘↩ view only**; click = ↩. Searching (prompts + replies,
+  all words must match) shows one row per session with a snippet.
+- **View only** replays the conversation read-only in Claude Code's style (`❯`, `⏺`, `⎿`, diffs); from search it has a
+  find bar ("hono · 2 / 13 · ↑ ↓").
+- **Continue this session** opens a new tab in the session's start directory running `claude <args> --resume <id>`
+  (Codex: `codex resume <id>`). Shows **Read-only** instead when the session is open outside gtree, still running
+  headless, or its directory is gone.
 
-设置 →「插件」一节下面多一块「Agent 插件」:每个插件一行(名字 · 工具名 + 「内置 / 你的」小标签 + 说明),
-写错的插件说明哪里不对(红字),被同名用户插件顶替的内置插件注明;底部「让 AI 帮我写一个」(主按钮:关掉设置,在当前线新开
-Claude Code、工作目录是插件文件夹,它先问你要什么流程)和「打开插件文件夹」。
+## Workbench list
 
-待处理页:委派过的两条线各挂一行灰字 ——「X 委派来的:任务」(接活的那条)、「委派给 Y:任务」(发起的那条),6 小时内;
-项目关系图里同一对之间画一条静止的 AI 色线(进行中的问 / 留话才有流动效果)。
-
-## 右面板:文件 / 改动 / 搜索 / 模拟器(窗口最右边,与「工具条 + 内容」一列平级、通顶到底;工作台 / AI / 文件预览才有)
-
-宽 300。标题栏两个标签:**文件**(文件树,⇧⌘E)/ **改动**(当前 worktree 的未提交改动:暂存 / 取消 / 丢弃 / 提交,⌃⇧G),
-**下划线标签**:选中的文字加深 + 贴着底边分隔线一条主色下划线,没选中的灰字、无底色,悬停淡底。只有「改动」后面跟没提交的文件数
-(「改动 3」,纯文字、颜色随标签,0 不写);仓库文件总数不显示。以前是「选中 = 灰底」+ 灰底计数胶囊,两块灰分不清,用户看不出能切换。
-停在哪个标签跨启动记住。快捷键在面板收着时会把它打开;只在有右面板的视图里生效(不进菜单)。
-**点「未提交改动」里的一个文件 = 在主区域看它的 diff**(同 VS Code 源代码管理),暂存 / 取消只走行尾的 + / −;以前整行点击是暂存 / 取消,
-用户想看改动一点就暂存了。**「改动」标签**上下两块,小标题同一种(28px,11px 半粗灰):上半「未提交改动 N ⋯」**按内容定高、最多占面板 55%**
-(文件列表按行数给高度,放不下时缩、在里面滚);工作区干净时**只剩一行**「未提交改动　干净」,高度全给下半。
-「全部丢弃」收进「⋯」(红字常驻太扎眼,仍走二次确认)。下半「AI 每一轮」占剩下的,至少 160(见「时间线」一节);
-**点它的小标题(前面有 ⌄ / ›)能收起**,收起时**标题行原地不动**,只有它下面的列表收起来,空出来的留在下面(上半的 55% 上限也不跟着变,否则标题会被推着动)。收起状态跨启动记住。
-开合是阻尼动画(`Slide`):下半在「标题行 ↔ 展开时该有的高度」之间插值。
-改动列表里目录是次要的,窄了先截目录、文件名尽量完整。下面是「文件」标签:
+No longer a navigation item (its parts moved to the sidebar and start pages), but the list remains: who's waiting,
+what collides, what's uncommitted.
 
 ```
-┌──────────────┬────────────────────────────────┐
-│ FILES  128 ⌄ │  [工作台] [Graph] [Diff] …      │
-├──────────────┤                                │
-│ › crates   ● │   (当前 Tab 的内容)             │
-│ › docs       │                                │
-│   README.md  │                                │
-│ ⌄ src      ⚠ │                                │
-│    main.rs ● │                                │
-└──────────────┴────────────────────────────────┘
+┌ 10 worktrees   1 awaiting your reply   △ 4 editing the same files   • 4 uncommitted ┐
+│ Needs you 1                                                                         │
+│ feat/discover-web-vitals                                      Awaiting your reply   │
+│ feat-feed                                       1 file also edited elsewhere        │
+│ Others 9                                                                            │
+│▍my-website · main worktree      1 file also edited elsewhere   1 uncommitted  ↓32   │
+│ No branch  b388d78                                                                  │
+│ ▸ 4 more (no changes or merged)                                                     │
+└─────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- 状态点:🟡 有未暂存改动 / 🟢 已暂存 / ⚪ 未跟踪 / 🔴 冲突;⚠️ = 跨 worktree 重叠。
-  **目录显示子孙里最值得注意的那个**,折叠着也知道下面有事。
-- 点目录展开折叠,点文件进「文件」Tab 只读查看。
-- 从别处打开文件(⌘P、全文搜索、链接…)时,树里自动展开它所在的目录、滚到那一行并高亮;在树里点的那行不滚。
-- **全部收起 / 全部展开**:停在「文件」标签时,标签栏右侧(收起面板按钮的左边)有一个切换按钮 —— 树里还有展开着的目录时是「收起全部文件夹」(⇕ 向内),点了所有目录都折起来(展开过的被忽略目录也折,子项不重读);全都收着时换成「展开全部文件夹」(⇕ 向外),只展开 git 管着的目录,被忽略的(node_modules、dist 这类灰色的)照旧折着、不去读,一次最多展开 2000 个(按树的顺序取前面的)。两者都滚回顶部,打开着的文件不受影响;⌘⇧P 里两条命令都有(面板收着 / 停在别的标签时先切到「文件」)。
-- **新建 / 重命名 / 删除 / 移动**(同 VS Code):
-  - 「全部收起 / 展开」左边两个按钮「新建文件」「新建文件夹」:建在当前文件(树里高亮那行)所在的目录,没有就建在根上;
-    右键文件 / 目录的菜单最上面也有这两项(目录上 = 建在它里面,文件上 = 建在同级),「文件」菜单、命令面板同样有。
-  - 新建、重命名都**在树里就地出一行输入框**(新建插在目录那行下面,重命名是那一行原地换成输入框,预选扩展名之前的部分);
-    回车确认、esc 取消、点别处时名字能用就确认、不能用就取消。名字可以带 `/`(`a/b/c.ts`),中间目录自动建。
-    重名 / 非法名字 / 首尾空格:输入框变红框,下面浮一条红字提示,不弹窗。新建的文件直接在主区域打开。
-  - 右键最下面「重命名…」「删除」;编辑器里 F2 = 重命名当前文件。**点过树里的行后焦点在树上**:点的那一行是选中行(主色浅底,
-    点文件夹也算;之后打开的文件换了就回到高亮打开的文件),按 **F2 或 ↩** 就地重命名它(同 macOS Finder、VS Code mac);
-    改完 / esc 后焦点回到树上。点开的是 Markdown 预览 / 图片(没有编辑器)时焦点留在树上;点开代码文件时焦点照旧进编辑器(F2 仍是改当前文件)。改名 / 挪动后打开着的标签(标题、面包屑)、新窗口跟着换。
-  - 删除 = 移到废纸篓,先确认:标题「把「x」移到废纸篓?」,说明里文件夹写「里面有 N 项」、有没存修改的写出文件名、
-    最后一句「之后可以在废纸篓里还原」;进不了废纸篓(网络盘等)再问一次「永久删除」。删掉的文件的标签直接关掉。
-  - 把文件拖到树里的**文件夹**上(悬停时那行加底色)= 挪进去;拖到主区域仍是打开。
-- 标签下面的内容区裁剪在标签栏之下:列表滚到哪都不会画到标签上。
-- 标题栏最右的按钮(或 ⌥⌘B)收起面板,收起后不占宽度,只在主区工具条最右留一个展开按钮。
-- 改过的文件,查看页右上角有「看改动」→ 跳 Diff 面板并定位该文件。
-- **右键**文件 / 目录(查看页顶上的路径也能右键):新建文件 / 新建文件夹 ┃ 在新窗口打开 / 在浏览器中打开(仅 .html / .htm)/ 用默认程序打开(仅文件)/
-  在 Finder 中显示 / 在终端中打开 ┃ 复制路径 / 复制相对路径 ┃ 重命名 / 删除。
-  - 「在浏览器中打开」用的是系统的**默认浏览器**(处理 http 链接的那个),不是 .html 的默认程序 —— 后者常被编辑器认领。
-  - 「在终端中打开」用 gtree 自己的终端:在当前 worktree 的终端组里新开一个 tab、停在那个目录(文件则是它所在的目录),
-    只起 shell、不起 claude,并切到 AI 视图。
+- Two lines per worktree: branch + one status word (Merge conflict / Needs approval / Stopped, AI working, Awaiting
+  your reply); worktree name + facts. Hover shows Create merge request / Open in editor / Open AI terminal.
+- **Git context menu** (this worktree): Push… (Push / Force Push with lease) · Pull · Pull --rebase · Commit (stage
+  all) · Amend Last Commit… · Rebase Current Branch… · Switch Branch… · New Branch… · New Worktree… · Discard
+  Uncommitted Changes… · Remove Worktree…. Results are toasts (errors persist; click copies output).
+- **Overlap warnings**: only files where at least one side is uncommitted; sorted both-uncommitted (red) >
+  one-committed (amber); AI temporary worktrees ignored. **Compare** opens the diff at that file.
 
-## 右面板:模拟器(内置 iOS 模拟器)
+## Right panel
 
-本机装了 Xcode(macOS)时,右面板多一个「模拟器」标签 —— 条件:这条 worktree 已经有 gtree 建的设备,或者它是 iOS 项目
-(根目录有 `.xcodeproj` / `.xcworkspace` / `Package.swift`)。普通项目看不到这个标签。
+Tabs **Files** (⇧⌘E) / **Changes** (⌃⇧G, with count) / **Search** (⇧⌘F) / **Simulator** (iOS). Selected tab is
+underlined; the last one is remembered. If tabs don't fit they scroll while the buttons stay fixed.
 
-- **agent 调 `sim_open` / `sim_launch` / `sim_build`**:请求来自当前选中的 worktree 时,右面板自动切到「模拟器」(面板收着就打开);
-  用户 5 秒内亲手切过右面板标签就不抢。别的 worktree 发来的不切。
-- **空状态**:手机图标 + 「在这里看 App 跑起来的样子 / AI 也能自己打开、点一点验证」+ 主按钮「打开 iPhone 模拟器」+ 灰字
-  「每条 worktree 有自己的设备,和你在 Xcode 里的模拟器分开放」(按钮下一行)。gtree 的设备在它自己的设备组里,
-  Simulator.app 开着也不会给它们弹窗口,Xcode 的运行目标列表里也看不到它们。启动中显示「正在启动…(第一次约 30 秒)」;关机后「模拟器已关闭 / 重新打开」。
-- **运行中**:顶部一行「iPhone 16 · iOS 18.4 ⌄」(机型按钮),右边「主屏幕」「关机」两个图标;下面是带机身边框的手机画面,按面板宽高等比缩放、居中。
-  鼠标按下 / 拖动 / 松开 = 手指触摸。agent 刚做过的动作(3 秒内)在画面上方叠一条深青浅底的状态「AI 正在操作 · 点了 (332, 404)」,
-  叠在上面、不推画面。面板宽高怎么变,机身边框和屏幕画面都对齐、整台手机完整可见(画面放在「relative 占位 + absolute 内缩」里)。
-- **键盘输入**:点一下画面,画面拿到键盘焦点,画面区底部一行灰字「键盘输入会发给模拟器 · ⌘V 粘贴」(不加彩色框);点到别处焦点还给根视图、灰字消失。
-  有焦点时:字母数字和符号逐键发进设备(美式键位,Shift 照带);退格、向前删除、回车、Tab、Esc、方向键、Home / End / PageUp / PageDown 对应 HID 按键;
-  中文 / 日文输入法在 Mac 上拼写、上屏的文字(以及 emoji 等非 ASCII 字符)经设备剪贴板 + ⌘V 粘进去;⌘V 把 Mac 剪贴板的文字粘进设备。
-  其余 ⌘ 组合(⌘W、⌘T、⌘\ …)和 ctrl 组合照常是 gtree 的快捷键。按键在后台按顺序发,不卡界面。
-- **早期设备换新的之后**:工具条下一行灰字「gtree 的模拟器搬进了自己的设备组。旧设备「gtree · xxx」还留在 Xcode 的设备列表里,
-  不用的话可以自己删。」+ 右边 ×,点了收起、不再出现(只在从老版本升上来、第一次用到时出现一次)。
-- **拖 .app 进来安装**:从 Finder 把文件拖到画面上时,画面那块显出一层半透明底 + 主色虚线框「松开即可装进这台模拟器 / 模拟器版的 .app,
-  装好后自动打开」(拖到别处、或拖的是 gtree 自己的标签页时不出现);松开后画面底部一条灰色状态「正在安装 Demo…」,
-  装好后「Demo 已安装并打开」(4 秒后收起,App 随即在画面里启动)。拖的是 .ipa、真机版、Mac 的 App 时不装,底部一条红色
-  说清楚原因和该怎么做(「这是真机版,模拟器装不了,要用模拟器版本编译…」,整段显示、会折行,点一下收起);
-  不是 .app 的文件:「这里只能拖入模拟器版的 .app」。只在有实时画面时接拖放(启动中 / 已关闭不接)。
-- **agent 调 `sim_build`**:一开始就请求显示(设备边启动边编译,画面上叠「AI 正在操作 · 正在编译 Demo」),编好装上后 App 直接在画面里打开。
-- **切换机型**:点机型按钮弹出选择浮层(贴着按钮下沿,宽 300):上面「这条 worktree 的设备」列已有的几台(当前的打勾),
-  下面「新建 iPhone」「新建 iPad」列本机可建的机型(已有的同款不重复列;本机有多个 iOS 版本时顶上多一排版本、←→ 切换,
-  只有一个版本就不显示)。机型几十个,列表最多露出 14 行、超出滚动。选中就切过去:没有就建、没开就开,旧的那台关机保留;
-  期间按钮显示要切到的那台(点不动),画面区显示「正在启动…」。失败了画面上叠一条红色的「模拟器没能启动:…」,点一下收起。
-  纯键盘可用:↑↓ 选(跳过分组标题、到头绕回)、↩ 切、esc / ⌘W 关,关掉后焦点回根视图。鼠标悬停也能选,但只认鼠标真的动了 ——
-  键盘 ↑↓ 让列表滚动时,停在列表上的鼠标不会把选中项抢走(⌘Y、⌘T、跳到定义的选择框同样)。同时开着的 gtree 模拟器最多 3 台,
-  超了自动关最久没用的。agent 用 `sim_open` 带 `device_type` / `runtime` 换机型,`sim_list_devices` 看有哪些。
-- **暂时用不了的机型**:选择浮层最下面一组「需要升级才能用」(不跟着上面的系统版本切换),灰字、不能直接切,行尾一段小字写简短原因:
-  「需 Xcode 27.1」「需更新 Xcode」(本机 Xcode 不认识的新机型,如 iPhone Duo)、「需下载运行时」(Xcode 认识、本机没有支持它的 iOS 运行时)、
-  「运行时不可用」(下载了但和 Xcode 不配套等)、「需 iOS 16 运行时」(只有旧系统支持的老机型)。依次是这个顺序,iPhone 在 iPad 前。
-  悬停 / ↑↓ 选中一行时,底部的快捷键提示换成说明栏:机型名 + 完整原因(「需要 Xcode 27.1(要求 macOS 26.6)· 本机是 Xcode 16.3 / macOS 15.3.1。
-  机型定义随 Xcode 发,没法绕开,只能升级 Xcode。」;本机 macOS 已经够就只说 Xcode)+ 主按钮:缺运行时的是「下载 iOS 运行时」,要升级 Xcode 的是
-  「在 App Store 打开 Xcode」,其余没有按钮(只说怎么办)。↩ 等于按那个按钮,浮层不关。
-- **下载 iOS 运行时**:后台跑,说明栏里换成「正在下载 iOS 运行时 · 42% · 1:23」+「取消」(输出里解析不出百分比时是「已用 1:23」);
-  关掉浮层后在工具条下一行灰字显示同样的进度和「取消」。失败:红字「iOS 运行时没能下载:…」+ ×(说明栏里多一个重试的按钮);
-  完成:灰字「iOS 运行时已下载,机型列表已刷新」,5 秒后收起,机型列表重新读一次(刚才缺运行时的机型移到上面能建的那组)。
-- 停在哪个标签跨启动记住;换到没有模拟器的 worktree 时按「文件」显示。
+### Changes
+
+- **Uncommitted N** (top, ≤55% height; "Clean" when clean): staged / unstaged / untracked / conflicted; **Stage all /
+  Unstage all**, **Discard all** in "⋯". Clicking a file opens its diff; +/− stage. Commit box (1–4 lines) +
+  **Commit staged (N)**.
+- **AI turns** (bottom; collapsible heading): see [AI turns](#ai-turns).
+- **Hunks**: diffs show *Staged* and *Unstaged* separately; hovering a hunk header offers **Stage hunk** / **Discard
+  hunk** (confirmed) / **Unstage hunk**; the view refreshes in place. If the file changed meanwhile: "Refreshed — try
+  again". Binary, symlinks and conflicts are staged whole.
+
+### Files
+
+- Dots: yellow unstaged, green staged, grey untracked, red conflict, ⚠ overlap; folders show their most important
+  descendant. Files opened elsewhere are revealed in the tree.
+- **Collapse All Folders / Expand All Folders**, **New File… / New Folder…** (inline input; `a/b/c.ts` creates folders;
+  invalid names get a red message). With the tree focused, **F2 / ↩** renames the selected row.
+- **Delete** moves to the Trash after confirmation (else offers **Delete Permanently**). Drag a file onto a folder to
+  move it.
+- Context menu: New File… / New Folder… · Open in New Window / Open in Browser (.html) / Open with Default App / Reveal
+  in Finder / Open in Terminal · Copy Path / Copy Relative Path · Rename… / Delete.
+
+### Search (⌘⇧F)
 
 ```
-┌ 文件  改动  搜索  模拟器 ─────[▣]┐
-│ iPhone 16 · iOS 18.4 ⌄    ⌂  ⏻  │
-│ ● AI 正在操作 · 点了 (332, 404)  │
-│   ╭───────────────────────╮     │
-│   │ ╭───────────────────╮ │     │
-│   │ │    App 画面        │ │     │
-│   │ ╰───────────────────╯ │     │
-│   ╰───────────────────────╯     │
-└─────────────────────────────────┘
+┌──────────────────────────────────────┐
+│ 🔍 workspace            Aa  ab  .*   │
+│ 📁 Files: *.rs  !tests      Changed  │
+├──────────────────────────────────────┤
+│ ⌄ 📄 Cargo.toml  crates/gpui-term ● 2│
+│      9  gpui = { workspace = true }  │ ← matches highlighted
+│ › 📄 Cargo.toml  crates/gtree-ai    7│
+├──────────────────────────────────────┤
+│ 338 matches · 50 files · in gtree    │
+└──────────────────────────────────────┘
 ```
 
-## 跨文件搜索(Cmd+Shift+F)
+- Opens with the last query selected; searches as you type (`git grep`, 250 ms). Results group by file; clicking a hit
+  opens it with the line selected and keeps the results. ⌘G / ⌘⇧G step through hits; esc returns focus.
+- **Aa** case, **ab** whole word, **.*** regex (`git grep -P`, else `-E`; errors show "Invalid regular expression: …"),
+  **Changed** = only uncommitted files; Files box takes globs, `!` excludes. Over 500 hits are truncated. No replace.
 
-**搜索在右面板的第三个标签「搜索」里**(文件 / 改动 / 搜索,同 VS Code 的侧栏搜索)。**⌘⇧F 总是打开**它:右面板收着就展开、
-切到「搜索」,光标放进搜索框、全选上次的词;没有右面板的视图(提交历史、Diff 等)先切到文件页。点「搜索」标签同 ⌘⇧F。
-点一条命中在主区文件页打开、选中那一行,**结果留在面板里**,接着点别的命中不用重搜;⌘G / ⌘⇧G(焦点不在编辑器时)直接打开下一处 / 上一处。
-esc / ⌘W 只是把焦点还给主区(文件页回编辑器),面板和结果不动。以前是居中的浮层:挡住正在看的代码、点一条就关掉(用户要求挪到右面板)。
-面板窄,底部只留汇总(「N 处 · M 个文件 · 在 xxx」),按键说明不再写。下面的示意是旧浮层的,布局相同、宽度换成右面板:
+### Simulator (iOS)
+
+Shown when Xcode is installed and the worktree is an iOS project (or already has a gtree device).
+
+- Empty: **Open iPhone Simulator** (each worktree gets its own devices, separate from Xcode's). Running: device button,
+  Home, Shut down, framed screen; mouse = touch; a teal "AI is using it · …" strip after agent actions. Agent calls
+  (`sim_open`, `sim_build`, …) from the selected worktree switch the panel here.
+- Click the screen to type into it ("Typing goes to the simulator · ⌘V pastes"); IME text goes via paste.
+- Drop a simulator `.app` to install and launch it; other packages are rejected with an explanation.
+- Device picker: this worktree's devices, New iPhone / New iPad, keyboard-driven; *Needs an update to use* lists
+  devices that need a newer Xcode or runtime, with **Download iOS runtime** / **Open Xcode in the App Store**.
+
+## History (commit graph)
+
+- GPU-drawn graph: commit dots (HEAD hollow), lane colors from `tokens::lane`, Bézier merges. At most 14 lanes; with
+  more branches gtree **picks automatically** (current → main → worktree branches with working AIs → other worktrees →
+  recently active). Filter button: "Filter · 189/964 branches" / "Filter · 8 branches selected" / "Filter · All
+  branches"; dropdown **Pick automatically** / **Show all branches**, sections *On the graph* / *Not shown*.
+- Ref labels: `git-branch` local, `cloud` remote, `tag` tag; synced local + origin merge into one.
+- **Ref menu**: Switch to This Branch, Merge into Current Branch, rebase onto it, Push This Branch, Create Merge
+  Request, Delete Local / Remote / Local + Remote; tag push / delete.
+- **Commit menu**: Copy Commit Hash, Create Branch Here…, Add Tag Here…, Cherry-pick, Revert This Commit, Rebase
+  Current Branch onto This, Reset to Here… (destructive ones confirmed).
+- Toolbar: search (⌘F) with match navigation, **Filter** (author / branch / time), toggles **Tags**, **AI turns**,
+  **Merged branches**, **Stash · N** (stash drawer: stash / Apply / Pop / Drop).
+- Infinite scroll for older commits. Clicking a commit opens a drawer with its files (Tree / List) and diffs.
+- **AI turns** toggle draws each Claude turn checkpoint of the last 3 days (`refs/gtree/agent/<session>`) as teal
+  commits from HEAD, titled with the prompt.
+
+## Compare
+
+- **From / To**, each picked worktree → branch; default main branch → current worktree.
+- Collapsible file list (Tree / List, filter) and one long scroll of all files, PR-style; each file header has
+  **Changes only** / **Full file**. Folded context: "⋯ N unchanged lines". Character selection + **Copy selection ⌘C**.
+  Long lines scroll horizontally with line numbers pinned.
+- The same view renders uncommitted changes and AI turn details.
+
+## AI turns
+
+Each agent turn in the worktree (recorded by the Stop hook, kept 30 days): see what changed, roll back if needed.
+The list is in the Changes tab; clicking a turn opens its detail in the main area.
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│ 🔍 workspace                                    Aa  ab  .* │
-│ 📁 文件:*.rs  !tests                                 已改动 │
-├──────────────────────────────────────────────────────────────┤
-│ ⌄ 📄 Cargo.toml  crates/gpui-term                    ●    2 │
-│        9  gpui = { [workspace] = true }                      │  ← 命中的词高亮
-│       18  gpui_platform = { [workspace] = true }             │
-│ › 📄 Cargo.toml  crates/gtree-ai                          7 │  ← 收起的文件
-├──────────────────────────────────────────────────────────────┤
-│ ↑↓ 选择  ↩ 打开  ⌘G 下一处  esc 关闭    338 处 · 50 个文件 · 在 gtree │
-└──────────────────────────────────────────────────────────────┘
+┌ AI turns  25                    ⋯ ┬ Move greeting logic into greet module   [↺ Restore to this turn] ┐
+│ Add usage to README      2m ago   │ 🤖 Split out src/greet.rs; main only parses arguments.            │
+│ 1 file · README.md                │ 5m ago · main                                                     │
+│ Move greeting logic in…  5m ago   ├───────────────────┬───────────────────────────────────────────────┤
+│ 3 files · greet.rs and more       │ file list         │ diff (same as Compare)                        │
+└───────────────────────────────────┴───────────────────┴───────────────────────────────────────────────┘
 ```
 
-- **输入即搜**(停顿 250ms 再起 `git grep`,过期的结果丢掉);改了查询、新结果还没到时旧结果变淡。
-- 结果**按文件分组**:文件行 = 文件名 + 灰色目录 + git 状态点(同文件树)+ 命中数;命中行 = 行号 + 那一行,
-  **每处命中都高亮**。长行只显示命中附近一段(命中一定看得见),行首缩进去掉。
-- `↩` 打开选中的命中(切到「文件」Tab、整行选中并滚进视野);选中文件行时 `↩` / 点击是展开 / 收起。
-  `⌘G` / `⌘⇧G` 只在命中之间跳(跳过文件行)。
-- 选项:`Aa` 区分大小写、`ab` 全词匹配、`.*` 正则、「已改动」只搜有未提交改动的文件;「文件」框写范围,空格隔开、`!` 开头排除,
-  不带通配符的是「路径里含这段」(`tests` = 所有 tests 目录)。选项在本次运行内保留。
-- 底部写明 `N 处 · M 个文件 · 在 <worktree>`;超过 500 处只列出前 500 处并提示缩小范围(总数数到 1 万为止)。
-- 默认按字面量搜,搜 `foo(bar)` 不会被误解释。**打开 `.*` 按正则搜**:系统 git 带 PCRE 时走 `git grep -P`(`\d` `\w`、环视都能用,
-  macOS 自带的 git 带),不带就退回 `-E`(第一次失败后记住)。命中高亮按正则的命中范围(环视、反向引用这类 Rust 正则不支持的写法只列行、不高亮)。
-  **正则写错**(少个括号)时搜索框下一行红色小字「正则写得不对:<git 给的原因>」,不弹窗、上一次的结果留着(变淡)。
-  替换暂不做(取舍见搜索界面分析:替换容易一次改坏多个文件、和 AI 正在改的文件撞车)。
+- Only turns that changed files are listed ("⋯" → **Show N turns without file changes**, **Legacy snapshots**). A
+  divider separates sessions.
+- Detail: prompt, last reply (**Show all / Show less**), time / branch, and the turn's changes vs the previous
+  checkpoint.
+- **Restore to this turn** → "Click again to restore": rewrites only the files that turn touched; index and branches
+  are untouched.
 
-## 快速跳转(Cmd+P)
+## Inbox
+
+Cross-project; answers **is anything waiting for me?** Design in [agent-network.md](agent-network.md).
 
 ```
-        ┌────────────────────────────────────────┐
-        │ 🔍 ass                           6/143 │
-        ├────────────────────────────────────────┤
-        │ claude_sessions.rs crates/gtree-core/src│  ← 高亮行
-        │ transcript.rs  crates/gtree-core/src    │
-        │ status_bar.rs  crates/gtree-ui/src/views│
-        ├────────────────────────────────────────┤
-        │ ↑↓ 选择   ↩ 打开   esc 关闭             │
-        └────────────────────────────────────────┘
+┌ Inbox ──────────────────────────────────────────────────────────────┐
+│  2 things are waiting for you                                       │
+│ ┃🔔 web / feat-oauth: finished, awaiting your reply        12m ago┃ │ ← red tint, row clickable
+│  Worth a look                                                       │
+│   ⏱ api / api hasn't done anything for 25 min               [✓]     │
+│   💬 The AI in web / main answered your question                    │
+│  Working now                                                        │
+│   ⟳ web / web  add restore button to timeline                       │
+│      └ Asking api / api: which fields does login return            │
+│  ▸ Project map                                                      │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
-- 文件名显眼、所在目录作辅助(右侧灰字)。
-- **没输入时最近打开的文件排最前**(每个 worktree 记一份,存在内存里),光标停在第二条 —— 第一条是正开着的那个,↩ 就回到上一个文件。
-- `foo.rs:42` / `foo.rs:42:5`:按前面那段找文件,打开后光标在那一行那一列(行里显示成 `lib.rs:42`)。
-- **看开头的字换模式**(同 VS Code;没输入时底栏右边提示一行 `: 行  @ 符号  # 工作区符号  > 命令`):
-  - `:`(⌃G):跳到当前文件的某行,`42` 或 `42:5`;只有一行候选「跳到第 42 行」,没输入 / 输错时提示「输入 1 到 N 之间的行号」。
-  - `@`(⌘⇧O):当前文件的函数 / 类型 / 常量…(tree-sitter 解析,同跳到定义那套语言),每行「名字  种类 · 行号」+ 种类图标,
-    模糊过滤;同名的都列。
-  - `#`:这条 worktree 里所有文件的符号(用跳到定义的索引,字段 / 枚举成员不列),每行「名字  路径:行号」,打字才出结果。
-  - `:` `@` 下 ↑↓ / 输入时编辑器跟着挪过去**预览**,↩ 跳过去(记一步后退,⌃- 回来),esc / 点空白回到打开前的位置和滚动。
-- 右上角 `命中数/总文件数`。
-- 打开的文件进「文件」Tab 只读查看。被 .gitignore 忽略的文件(node_modules 里的)不列。
-- 点浮层外的空白处也能关闭。
+- Whole rows click through to the session; secondary actions (Got it / Compare / Hand to my AI) appear on hover.
+  ↑↓ / ↩ / ⌫ work.
+- **Waiting / stopped / teammate collisions and messages**: red, counted in the badge.
+- **Forced to stop** (Claude Code `StopFailure`, `views/stopped.rs`): Out of usage · back at 5:00 AM, Connection
+  dropped mid-way, Sign-in expired, Account unavailable for now, Conversation too long, Error on their end. Offline and
+  pending usage resets are amber and uncounted until the reset time passes. Also shown on the terminal tab, sidebar,
+  a bar under the terminal (with what to do and **Who should continue?**), desktop notifications and the phone.
+  Cleared when you talk to the agent again or the session ends.
+- **Worth a look** (uncounted, dismissible): uncommitted overlaps between lines, a "working" agent silent for 10+ min,
+  an AI waiting on another AI, answers to your questions, undelivered messages to live sessions.
+- **Working now**: AI-to-AI traffic hangs under each row.
+- Empty: "Can't see what your AIs are doing yet" + **Connect Claude Code**, or "All good".
+- **Project map**: project cards (worktrees with status, branch or current activity, changes ↑ ↓); dependency arrows
+  (dashed when declared) and teal lines for live AI conversations. Pans and zooms like a map (pinch / ⌘ + scroll /
+  drag / double-click to fit, ⌘= ⌘- ⌘0). Hover a worktree → **Start here**: ↩ new session, ⌘↩ ask its agent (a
+  background fork answers). Rows with a session offer **Take a look**.
 
-### 命令面板(Cmd+Shift+P)
+### Who should continue? (handoff)
 
-同一个浮层,输入框预填 `> `(同 VSCode:删掉 `>` 就回到找文件,⌘P 里打 `>` 也进命令)。图标换成 ⌘ 符号,
-每行「命令名 …… 快捷键」(有 ⌘ 和 ⌃ 两套的显示 ⌘ 那套)。没输入时按常用顺序列:跳转到文件、在文件中搜索、各视图、
-(AI 视图里)新开会话 / 历史对话、(文件页)Markdown 切换预览 / 保存、(有右面板时)文件 / 未提交改动、侧栏、前进后退、
-打开 / Clone 仓库、设置、插件…、关于、退出。**做不了的不列**。底栏「↑↓ 选择 ↩ 执行 esc 关闭」。
-「安装 gtree 命令到 PATH」/「从 PATH 卸载 gtree 命令」只列眼下能做的那一条(装着就只有卸载)。
+`views/handoff_card.rs`; concept in [handoff.md](handoff.md). Opened from the stop bar, a tab's context menu, MCP
+`handoff` or `gtree handoff <agent>`.
 
-### 从外面打开(`gtree <路径>`、Finder「打开方式」、终端里 ⌘ 点)
+- Card under the terminal: work in hand ("N steps left · N uncommitted files · Stopped at: …"), candidate agents
+  ("Ready", "85% of usage used", "Not signed in"), and an option to wait for the original. Recommended one preselected
+  (Requested / Last choice). "Don't ask again for this project" checkbox.
+- **Continue with Codex** (or **Stop Claude Code, continue with Codex**). "↩ Confirm · 1–2 Choose · Esc Not now".
+- Afterwards a new tab "codex 2 · Took over"; the original shows "Handed to Codex". When the original is back:
+  **Hand back to Claude Code** / **Keep Codex**.
 
-- `gtree .` / `gtree src/main.rs:20:5`:窗口提到前台,侧栏切到那个项目(没加过就加进来)和那条 worktree;文件在主区域打开
-  (同 ⌘P:焦点块是文档块就放那,否则最近用过的文档块,都没有就往右分出一块),光标在那一行那一列。
-- 不在任何 git 仓库里的文件:单独的文件窗口;文件夹:打开成普通文件夹项目。路径不在了:右上角通知「找不到:…」。
-- 内嵌终端里按住 ⌘ 悬停 `src/main.rs:12:4`、`Cargo.toml` 这类文字:文件真存在才出下划线(`e.g.`、`foo.bar` 这种不出);⌘ 点同上打开。
-  图片路径照旧是预览,网址照旧开浏览器。
-- 设置 → 通用 →「gtree 命令」一行:说明 + 第二行状态(未安装 / 已安装(/opt/homebrew/bin/gtree 这类软链的完整路径)/
-  已安装(写在 ~/.zprofile,新开的终端窗口生效)),右边「安装」/「卸载」;做完右上角通知一句。
-- 默认就装:正式版第一次启动自动装好后,右上角一次性通知「已安装 gtree 命令:在终端里输入 gtree . 打开当前项目」(写的是 shell 配置时:
-  「新开的终端窗口里输入 gtree . 打开当前项目」);首次启动引导开着时等它关掉再弹。装失败不提示(写日志),用户在设置里卸过就不再自动装。
+## Delegation requests
 
-## 文件(在主区域右边的文档块里)
+When an agent wants to start an agent in another line, send text to a tab, or asks for confirmation, a card appears
+bottom-right:
 
-不再是单独一页:在这条线的主页里开在终端右边(见「主区域分屏」),`--tab file` 落到主页。能直接改的代码编辑器(gpui-component 的 code editor):行号、语法高亮(按扩展名,跟随主题)、
-等宽字体、**代码不换行、长行横向滚动**(同 VS Code 默认;触控板横滑、⇧滚轮、底部横向滚动条,能滚到真正最宽那一行的末尾,
-有长中文注释的文件也一样)、Markdown 源码按块宽换行(续行保持缩进)、代码折叠、选中复制、撤销。
-光标移到行尾、⌃G 跳行、查找跳到靠右的命中、跳到定义 / 全局搜索打开到某处时,横向自动滚到看得见。
-- **⌥Z 切换自动换行**(按标签记;「显示」菜单、命令面板里也有):代码打开换行后按块宽折行、续行保持缩进。
-- **⌘S 保存**;有没存的修改时头部右侧出现「保存 ⌘S」、标签上琥珀色圆点。每个文件是自己的标签,打开别的文件不会换掉它,
-  所以不再「切走自动保存」;关掉最后一处开着它的标签时问要不要存。
-- **保存前查冲突**:打开之后文件在别处(多半是 AI)被改过 / 删了,不写,提示条给「重新载入(丢掉我的修改)」
-  和「仍然覆盖」。再打开一次同一个文件:没有没存的修改就按磁盘重读(内容没变不动光标),有就不盖掉、磁盘也变了时提示冲突。
-- 不是 UTF-8 的文件按有损解码显示、只读(存回去会改坏字节),头部写明。
-- **Cmd+F** 打开编辑器自带的搜索(焦点不在编辑器时,gtree 先把焦点给它再打开)。框里 ↩ / ⇧↩ 下一处 / 上一处;
-  **⌘G / ⌘⇧G**(同 VS Code)也是下一处 / 上一处,查找条关着时按上次的词从光标处往后 / 往前找、选中、到头绕回,
-  从没查过就打开查找条。⌘G 只在编辑器和它的查找条里管文件内搜索(外层 `FileEditor` 接住),别处仍是跨文件搜索的命中间跳;
-  ⌃⇧G 是「改动」标签,不冲突。
-- 头部:路径 + 行数;改过的文件右上角有「看改动」;最右是 ×(收起这一块)。块窄时只写文件名。
-- **大文件**(2–20MB 的文本)只读打开:关掉语法高亮、git 改动竖条、⌘ 悬停 / 点击跳定义、面包屑里的符号和 ⌘⇧O、Markdown 预览、自动换行,
-  内容上方一行次要色小字「大文件 · 只读,已关闭高亮」。10MB / 13.7 万行的日志实测(正式版)读盘 4ms、灌进编辑器 67ms、第一屏排好 0.19 秒;滚动一帧在调试版里 33–41ms。
-- 打不开的(二进制、超过 20MB)在 core 层就挡掉,这里显示原因;超过 20MB 的下面给「用默认程序打开」按钮(同右键菜单)。
-- **图片直接显示成图**(png / jpg / webp / gif / svg / bmp / ico / tiff):默认「适应窗口」—— 等比缩小到宽、高都放得下,
-  小图不放大、原尺寸居中;图在块里水平垂直都居中、四周留 24px。底色就是编辑器的底色(不再是一块中灰),透明图底下只在图片范围内
-  铺一层淡棋盘格(主题前景色 7% 透明度,深浅主题各自合适)。「1000 × 3000 · 21%」(次要色小字)+ 缩小 / 放大 / 适应窗口 / 1:1
-  按钮在这一块的头部右侧,和提交历史等按钮放一起;块窄时收进「…」菜单(第一行是尺寸 · 比例)—— 以前是浮在图上的黑色胶囊,分屏开两张图就两条,很抢眼;
-  点一下图(看图区域拿到焦点)后 ⌘0 适应、⌘1 实际大小、⌘= / ⌘- 按档缩放(平时这几个键仍是侧栏切换 / 关系图缩放);
-  捏合、⌘+滚轮以指针为中心缩放,双击在「适应 ↔ 100%」间切换;放大后按住拖动或滚动平移,两个方向都有滚动条。
-  换图回到「适应窗口」。实现在 `views/image_view.rs`(以前是 `size_full` + `ScaleDown`,竖长图按原尺寸排、上下被裁,用户报过)。
-  svg 头部有「看源码 / 看图」切换(源码能改);图太大(gif 超过 8MB、其余超过 30MB)不预览 —— 解出来的位图常驻内存。
-- **头部「提交历史」**:右边滑出一栏,列出动过这个文件的提交(新的在前,跟着改名往回找),每条「标题 / 短 hash · 作者 · 时间」,
-  改名前的提交第二行写当时的路径;点一条去 Diff 看那次提交改了什么(定位到这个文件)。换文件时跟着换;⌘W 先关它。
-- 从跨文件搜索(Cmd+Shift+F)点结果打开时,命中那一行整行选中并滚进视野。
-- **面包屑**:编辑器上方一条 22px 的细条 `src › views › file.rs › RootView › render`(在块的标签栏下面、内容区里,各块头部照样对齐;
-  窄块里不放)。目录超过 4 层时中间收成「…」。点目录 / 文件名:右面板切到「文件」、展开上级并滚到那一行;点符号:打开 ⌘⇧O。
-  当前符号 = 光标外面套着的函数 / 类型 / 模块(从外到内),内容改了在后台重新解析(不卡打字)。
-- **⌘/ 行注释**:选区碰到的行全部加 / 去注释(都已注释才去掉),加在最浅缩进处、空行不动;选到下一行行首时那一行不算;
-  一步撤销。按语言:`//`(Rust / Go / JS / TS / C / Swift / Java / Kotlin / Zig / PHP)、`#`(Python / Shell / TOML / YAML / Ruby / Makefile /
-  Dockerfile)、`--`(SQL / Lua);CSS、HTML、Markdown 每行各包一对 `/* */`、`<!-- -->`;JSON、纯文本不动。
-- **⌘D / ⌘⇧L**:没选中时 ⌘D 先选中光标处的词;再按把下一处相同的也选上(往后找、到底绕回,从词开始的按整词匹配,
-  手动选的一段按原样匹配),⌘⇧L 一次选中全部;之后打字 / 删除在每处同时生效。选区不在眼前的会滚过去加上、最后停在新加的那处
-  (⌘⇧L 回到原位)。编辑器组件没有「加一个选区」的接口,做法见 CLAUDE.md「⌘D」那条。
-- **⌘⌥F 查找替换**:编辑器自带的替换条(替换 / 全部替换);焦点不在编辑器时先把焦点给它。
-- **跳到定义**(Rust / JS / TS / TSX / Python / Go):按住 ⌘ 悬停名字出下划线,⌘ 点击、F12 或右键「跳到定义」跳过去并选中名字;
-  跨文件就在文件页打开那个文件。同名定义分不出谁更像时,窗口上方弹选择框「run 有 2 处定义」:每行「路径 :行号」+ 那一行代码,
-  ↑↓ / 悬停选、↩ / 点击打开、esc / ⌘W / 点空白取消。**⌃- / ⌃⇧- 后退 / 前进**(顶栏 ← → 同一份记录,也记文件和行;
-  编辑器里 ⌘[ ⌘] 是缩进,所以另配了 VS Code 的这对)。第一次打开某个 worktree 的源文件时在后台建索引,建好之前按了没反应。
-  类型名也能跳:TS 的 interface / type / enum / class(含 import 进来的、TSX 组件名),Rust 的 struct / enum / trait / type 别名。
-  ⌘ 点击和 ⌘ 悬停下划线在文件任何位置都有(编辑器组件自带的那份滚过一屏就失灵,gtree 在外层补了,见 CLAUDE.md「⌘ 悬停」那条)。
-- **git 改动标记**(同 VS Code):行号和正文之间一条 3px 细竖条 —— 新加的行绿、改过的行琥珀、删掉的地方一个指向正文的红色小三角。
-  对比的是 HEAD 里这个文件和编辑器**现在**的内容(没存的修改也算,停手 300ms 后更新);未跟踪的新文件(HEAD 里没有)不画。
-  这条线的 HEAD 一变(提交、切分支、拉取,包括在外面跑的 git 操作)打开着的文件马上重读 HEAD 版本、竖条跟着更新,不用等回到前台或再编辑。
-  **⌥F5 / ⇧⌥F5** 跳到下一处 / 上一处改动的第一行(到头绕回;「前往」菜单、命令面板也有)。**点竖条 / 三角**弹一个小浮层:
-  标题「改之前(HEAD 里的)」(新加的写「新加的行」)+ 原来的几行(限高 240、超出滚动)+「撤销这一块」(换回 HEAD 的样子,不存盘,⌘Z 撤回)+ ×;点别处关。
-- **Markdown(插件,默认开)**:打开 .md / .markdown / .mdx 直接显示排好版的样子(标题、列表、表格、代码块、引用,可选中复制),
-  头部「源码 / 预览」切换(同 svg 那个);源码里改了切回预览就是改过的样子。切到源码后之后打开的 md 也按源码,直到切回来。
-- **PDF(插件,默认开,目前只有 macOS)**:灰底上一页一页的白纸,最宽 860,窄窗口跟着缩;头部写「N 页」。
-  只画看得见的几页,滚到哪画到哪;有密码 / 坏文件显示原因。
+```
+┌ 🤖 Delegation request                        1 more ┐
+│ The agent in gtree / main wants to start Claude    │
+│ Code in gtree / feature to do this:                │
+│ ┌────────────────────────────────────────────────┐ │
+│ │ the exact task text (monospace, scrolls)       │ │
+│ └────────────────────────────────────────────────┘ │
+│ [Don't ask again]       [Decline] [Approve & start] │
+│                          ⌘↩ approve · ⌘. decline   │
+└────────────────────────────────────────────────────┘
+```
+
+- One card at a time. ⌘↩ / ⌘. only work after the card has been shown for 1 s. Declining tells the agent to ask you.
+- **Don't ask again** remembers the source → target project pair (revocable in Settings → Agents). Unverified senders
+  get an amber warning and no *Don't ask again*.
+- Approved tabs open in the target line without switching your view; the Inbox shows "Delegated by / to" lines.
+
+## Quick open (⌘P) and command palette (⌘⇧P)
+
+```
+        ┌──────────────────────────────────────────┐
+        │ 🔍 ass                             6/143 │
+        ├──────────────────────────────────────────┤
+        │ claude_sessions.rs  crates/gtree-core/src│ ← highlighted
+        │ transcript.rs       crates/gtree-core/src│
+        ├──────────────────────────────────────────┤
+        │ ↑↓ select   ↩ open   esc close           │
+        └──────────────────────────────────────────┘
+```
+
+- Recently opened files first (cursor on the second = previous file). `foo.rs:42:5` opens at line/column.
+- Prefixes: `:` line (⌃G), `@` symbol in file (⌘⇧O), `#` workspace symbol, `>` command. `:` and `@` preview while
+  moving; esc restores the previous position.
+- **⌘⇧P** = the same overlay with `> `: commands with shortcuts; commands that can't run now aren't listed.
+
+## Opening from outside
+
+- `gtree .` / `gtree src/main.rs:20:5` (or Finder "Open With", or ⌘-click in a terminal) brings gtree forward,
+  switches to the project and worktree and opens the file at that position. Files outside repos open in a file
+  window; missing paths show "Not found: …".
+- The "gtree" command is installed automatically on first launch of release builds; Settings → General manages it.
+
+## Files
+
+Files open as tabs in document panes. The editor is gpui-component's code editor.
+
+- Code doesn't wrap by default (⌥Z per tab); horizontal scroll reaches the widest line. Markdown source wraps.
+- **⌘S** saves (unsaved = amber dot); closing an unsaved file asks. If the file changed on disk: **Reload (discard my
+  edits)** / **Overwrite anyway**. Non-UTF-8 files are read-only.
+- ⌘F find, ⌘G / ⌘⇧G next / previous, ⌘⌥F replace, ⌘/ comment, ⌘D / ⌘⇧L multi-select.
+- **Large files** (2–20 MB) open read-only with highlighting and extras off; binary / >20 MB files show the reason.
+- **Images**: fit to pane, zoom controls in the header ("1000 × 3000 · 21%"), ⌘0 / ⌘1 / ⌘= / ⌘- when focused,
+  pinch, double-click toggles fit ↔ 100% (`views/image_view.rs`). SVG has a source toggle.
+- **History**: side list of commits touching the file; click opens that commit's diff.
+- **Breadcrumbs** `src › views › file.rs › RootView › render`: path segments reveal in the tree, symbols open ⌘⇧O.
+- **Go to definition** (Rust / JS / TS / TSX / Python / Go): ⌘-hover / ⌘-click / F12; ambiguous names show a picker;
+  ⌃- / ⌃⇧- back / forward.
+- **Change bars** vs HEAD (green added, amber modified, red deleted, including unsaved edits); ⌥F5 / ⇧⌥F5 jump;
+  click a bar for "Before (in HEAD)" + **Revert This Change**.
+- **Markdown** and **PDF** (plugins, on by default) render previews; Markdown has a Source / Preview toggle.
+
+## Ports
+
+- Entry at the right of the settings row: `plug` + number of open ports in your projects (grey dot = some unused,
+  amber = unused and reachable on your network).
+- Panel (400 wide): groups per project → Outside your projects → Other apps (view only). Rows:
+  `:port program · worktree`, why and how long; click opens in the browser.
+- States: In use by AI / In “tab” (**Show terminal**) / In another terminal / Its terminal was closed / Its worktree
+  was removed. **Stop** stops unused ports directly and asks for the rest; **Stop unused (N)** stops all unused ones.
+  See `views/ports.rs`, `gtree_core::ports`.

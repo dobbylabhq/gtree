@@ -84,7 +84,7 @@ cargo run -p gtree-ui -- --repo /path/to/a/git/repo
 | Release 构建 | `cargo build --release -p gtree-ui` |
 | 打包成 `.app` | `scripts/bundle-macos.sh` |
 
-从源码编的版本 bundle id 是 `com.dobbylab.gtree.dev`,不会自动更新。详见 [docs/development.md](docs/development.md)。
+从源码编的版本 bundle id 是 `com.dobbylab.gtree.dev`,不会自动更新。详见 [docs/development.zh-CN.md](docs/development.zh-CN.md)。
 
 ## 目录结构
 
@@ -102,21 +102,22 @@ push-relay/      无状态推送转发服务(Cloudflare Worker),可以自建
 vendor/          打过补丁的 gpui-base(见 NOTICE.md)
 ```
 
-分层规则:`gtree-core` → `gtree-net` → `gtree-ui/state` → `gtree-ui/views`,视图不直接调 Git。详见 [docs/architecture.md](docs/architecture.md)。
+分层规则:`gtree-core` → `gtree-net` → `gtree-ui/state` → `gtree-ui/views`,视图不直接调 Git。详见 [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | crate 划分、数据流、提交图 / 文件监听 / agent 接入的原理 |
-| [docs/ui.md](docs/ui.md) | 各界面与交互 |
-| [docs/status.md](docs/status.md) | 已经做好的功能 |
-| [docs/development.md](docs/development.md) | 环境、构建、子命令、FAQ |
-| [docs/agent-network.md](docs/agent-network.md) | 跨项目的 agent 网络 |
-| [docs/handoff.md](docs/handoff.md) | 任务在 agent 之间交接 |
-| [docs/mobile.md](docs/mobile.md) | 手机远程访问 |
+| [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) | crate 划分、数据流、提交图 / 文件监听 / agent 接入的原理 |
+| [docs/ui.zh-CN.md](docs/ui.zh-CN.md) | 各界面与交互 |
+| [docs/status.zh-CN.md](docs/status.zh-CN.md) | 已经做好的功能 |
+| [docs/development.zh-CN.md](docs/development.zh-CN.md) | 环境、构建、子命令、FAQ |
+| [docs/agent-network.zh-CN.md](docs/agent-network.zh-CN.md) | 跨项目的 agent 网络 |
+| [docs/handoff.zh-CN.md](docs/handoff.zh-CN.md) | 任务在 agent 之间交接 |
+| [docs/mobile.zh-CN.md](docs/mobile.zh-CN.md) | 手机远程访问 |
+| [docs/comparison.zh-CN.md](docs/comparison.zh-CN.md) | 和同类工具的对比 |
 
-部分文档提到的内部文件(发版脚本、待办清单)不在这个仓库里。
+文档默认是英文,同名的 `*.zh-CN.md` 是更详细的中文版。
 
 ## 参与贡献
 
