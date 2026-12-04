@@ -1,6 +1,6 @@
 # Architecture
 
-> 中文版: [architecture.zh-CN.md](architecture.zh-CN.md) (more detailed).
+> 中文版: [architecture.zh-CN.md](architecture.zh-CN.md)
 
 How gtree is layered and how data flows. UI behavior is in [ui.md](ui.md); build and run instructions are in [development.md](development.md).
 
@@ -27,7 +27,7 @@ gtree/
     │       ├── hook_adapter.rs ← per-agent hook contracts (valid pass-through responses)
     │       ├── interrupt.rs  ← recognizes "forced stop" (quota, rate limit, offline, …)
     │       ├── transcript.rs ← transcript (jsonl) blocks → conversation entries → terminal text
-    │       ├── claude_sessions.rs ← index of Claude Code sessions (jsonl), attributed to repos by cwd
+    │       ├── claude_sessions.rs ← session history index (Claude Code / Codex / Antigravity), attributed to repos by cwd
     │       ├── convo.rs      ← transcript → chat events for the phone conversation view
     │       ├── cc_prompt.rs  ← parses Claude Code permission prompts from the screen
     │       ├── task.rs / quota.rs ← handoff tasks and agent availability
@@ -58,10 +58,11 @@ gtree/
     ├── gpui-term/            ← standalone embeddable GPUI terminal (MIT OR Apache-2.0; see its README)
     └── gtree-ui/             ← GPUI application
         └── src/
-            ├── main.rs       ← entry + subcommands (snapshot / agent-event / install-claude / mcp / session-context / …)
+            ├── main.rs       ← entry + subcommands (snapshot / agent-event / install-claude / mcp / session-context /
+            │                    edit-guard / checkpoint / handoff / call / team-sync / …)
             ├── app.rs        ← window creation, global key bindings, launch flags (--tab / --select / --snapshot)
-            ├── claude_integration.rs, codex_integration.rs, antigravity_integration.rs ← agent integrations
-            ├── agent_providers/ ← per-agent knowledge (commands, session logs, resume, availability)
+            ├── claude_integration.rs, codex_integration.rs, antigravity_integration.rs ← integrations for the three agents
+            ├── agent_providers/ ← per-agent knowledge (claude.rs / codex.rs / antigravity.rs: commands, session logs, resume, availability)
             ├── hook_kit.rs   ← generates hook scripts / commands installed into other agents (fail-open)
             ├── open_request.rs ← `gtree <path>`, single-instance socket, cold-start launch
             ├── cli_install.rs ← installs the `gtree` command into PATH
@@ -71,7 +72,7 @@ gtree/
             ├── remote.rs, remote/ ← glue between the UI and gtree-remote
             ├── plugins/      ← UI feature plugins (Markdown preview, PDF preview)
             ├── i18n/         ← UI strings (en / ja / zh), one file per area
-            ├── state/        ← Entity layer: workspace.rs, history.rs, network.rs, file_buffer.rs, file_ops.rs, diff state
+            ├── state/        ← Entity layer: workspace.rs, history.rs, network.rs, file_buffer.rs, file_ops.rs
             └── views/        ← View layer, roughly one file per view (root, chrome, sidebar, overview, graph_view,
                                  diff_view, file, file_tab, panes, ai_terminal, chat, network, settings/, onboarding, …)
 ```
@@ -83,11 +84,11 @@ Most views are `impl RootView` blocks spread across files in the same crate, sha
 ```
 gtree-core        ← knows git only; no UI, no AI
     ↓ returns plain Rust types (no serialization)
-gtree-ai          ← knows AI APIs only; consumes gtree-core metadata structs
+gtree-ai          ← knows AI APIs only; consumes gtree-core metadata structs (not wired into the UI yet)
 gtree-net         ← cross-project: ledger, deps, look / ask, MCP. Depends on gtree-core and gtree-sim
 gtree-sim         ← iOS Simulator only (Xcode private frameworks + simctl)
 gtree-remote      ← HTTP / WS / protocol for the phone; knows nothing about GPUI (UI implements `Host`)
-gtree-ui (state/) ← owns core / ai / net output, drives the UI
+gtree-ui (state/) ← owns core / net / sim / remote output, drives the UI
     ↓ cx.notify()
 gtree-ui (views/) ← renders only; no business logic
 ```
@@ -120,7 +121,7 @@ RootView (thin shell: toolbar, status bar, overlays; rebuilt every frame)
 - A cached view is **not** invalidated when a non-view Entity it read changes. When a section starts reading a new non-view Entity (`WorkspaceState`, `HistoryState`, `NetworkState`, `FileBuffer`, terminals), make that Entity's changes notify RootView. Global state (settings, update card, remote) changes call `refresh_windows()`, which bypasses caches.
 - Terminals: what the outer UI needs (title-derived state, topic, exit, phone activity) is cached in `TabGuard.outer` (`OuterState`); rendering reads only that, so hidden tabs producing output don't trigger frames. For agents whose terminal title doesn't report the session (`AgentProvider::title_reports_session` false: Codex, Antigravity), the tab name is cached in `TabGuard.alt_name`, computed by `refresh_tab_names` in each `agent_watch` round (last prompt from hooks, else resumed session title). Such tabs with no known state count as open and idle (`ai_terminal::tab_phase`).
 - Spinners: `tick::anim_icon` inside a section only registers position / clip / color at paint time; `SpinOverlay` draws them on an 80ms tick (12.5fps). Things that float over scrolled content (sticky sidebar headers) are marked with `tick::occluder`. Do not use `with_animation` or `request_animation_frame` for persistent animations — they redraw the whole window every frame.
-- Session restore (`views/session_restore.rs`): agent tabs whose session id was never reported by a hook are saved as `agent` + empty session + start time + Enter timestamps (`Terminal::submit_times`). On launch they are matched against the agent's own prompt log (`AgentProvider::prompt_log`) by time (`match_sessions`); ambiguous matches are dropped rather than guessed. Unmatched tabs reopen as a shell with a "resume the latest conversation?" hint that runs `continue_command`.
+- Session restore (`views/session_restore.rs`): agent tabs whose session id was never reported by a hook are saved as `agent` + empty session + start time + Enter timestamps (`Terminal::submit_times`). On launch they are matched against the agent's own prompt log (`AgentProvider::prompt_log`) by time (`match_sessions`); ambiguous matches are dropped rather than guessed. Unmatched tabs reopen as a shell with a "resume the latest conversation?" hint that runs `continue_command` (e.g. `agy --continue`, `codex resume --last`).
 
 ## Key data structures (cross-layer contract)
 
@@ -176,7 +177,7 @@ pub struct WorktreeInfo { name, path, branch, head, is_main, is_locked, is_dirty
 
 ## Agent status (core/agent.rs + state/workspace.rs)
 
-The pipeline is one-way and connectionless:
+The pipeline is one-way and connectionless, shared by Claude Code, Codex and Antigravity:
 
 ```
 agent hook ──stdin JSON──▶ `gtree agent-event` (one-shot process, ~8ms)
@@ -193,20 +194,20 @@ agent hook ──stdin JSON──▶ `gtree agent-event` (one-shot process, ~8ms
 
 Why files instead of a local HTTP port: no new dependency, no port, no token, no interface that any local process can hit; events persist when the UI is closed; files disappear with `.git` when a worktree is removed. Latency ≤2s is fine. **`agent_watch` is the only reader** of these files — new code should read its snapshot, never call `load_sessions` itself (and never in `render`).
 
-- `core/agent.rs` maps hook payloads to `(AgentPhase, detail)` (pure, tested) and does atomic reads / writes. The `agent` field identifies Claude / Codex / Antigravity.
+- `core/agent.rs` maps hook payloads to `(AgentPhase, detail)` (pure, tested) and does atomic reads / writes. The `agent` field identifies Claude / Codex / Antigravity; per-agent payload differences are handled by `hook_adapter`.
 - Hook `cwd` follows `cd` inside the session; locate the repo with `gix::discover`, not `gix::open`.
 - `agent_watch` has its own mtime signature (`agent::signature`) instead of piggybacking on `.git` changes: a thinking or waiting agent touches no files, but "stuck" must show immediately.
 - Staleness: `Working` / `Tool` older than `STALE_SECS` (10 min) display as `Idle`.
 - **Stored per session, summarized per worktree**: `load_all` / `load_for` pick a representative (waiting / error > running > idle, newest first). Use `load_sessions` / `sessions_for` for all sessions. Orphans are cleaned on read (`is_orphan`): directory gone, owning gtree gone, or recorded `pid` gone (checked against the executable path to avoid pid reuse); without a pid, one day with no events (`ORPHAN_SECS`).
 - **Closing a tab clears it**: terminals are started with `GTREE_TAB=<gtree pid>-<n>`; hooks inherit it and `agent-event` records it as `tab`. When a `TabGuard` drops, `forget_tab` deletes its state, again after 3s (a final hook may write it back). If gtree crashed, a dead pid in the tab marker marks it orphaned.
-- **pid + host**: on SessionStart (or first UserPromptSubmit) `agent-event` walks `ps` up from itself: first claude ancestor = `pid`, first gtree / `.app` above it = `host` (shown as e.g. "1 AI open in iTerm").
+- **pid + host**: on SessionStart (or first UserPromptSubmit) `agent-event` walks `ps` up from itself: first agent ancestor (claude / codex / agy) = `pid`, first gtree / `.app` above it = `host` (shown as e.g. "1 AI open in iTerm").
 - Mapping a session to a tab: always by the tab marker, never by worktree guessing. Tab icons and jump targets use `ai_terminal::combine_phase(hook_phase_of_tab(..), title)`; the terminal title shows idle / working but not "waiting for approval".
 - Subagent events (`isolation: worktree`) carry the parent's session id and their temporary worktree vanishes; `agent::load_all` deletes state files whose directory no longer exists.
 - **Forced stops** (`core/interrupt.rs`): on an API error Claude Code sends `StopFailure` instead of `Stop` (payload: `error` type, optional `error_details`, `last_assistant_message`). `HookAdapter::interruption(payload)` yields `Interruption { kind, message, resets_at, at }`, kind ∈ quota exhausted / rate limited / offline / login expired / account unusable / context too long / other. Antigravity maps `terminationReason: ERROR`; Codex has no equivalent. If the hook lacks the message or reset time, `apply_event` reads the last ≤64KB of the transcript for the latest `isApiErrorMessage` record. Reset times like "resets 5am (Asia/Shanghai)" are resolved with jiff. Stored in `AgentState.interruption`, `phase = Error`, cleared only by the next UserPromptSubmit. Two counter-intuitive classifications: `403 Subscription quota is insufficient` is a token / provider config problem ("account unusable"), and a `Request blocked … (HTTP 403)` network message is "offline". Samples live in `interrupt_samples/`.
 
 ## Embedded terminal (crates/gpui-term + views/ai_terminal.rs)
 
-The AI tab runs the real agent CLI in an embedded terminal rather than re-implementing its UI (plan mode, prompts, `/` commands, MCP management…), so new agent features work for free.
+The AI tab runs the real agent CLI (`claude` / `codex` / `agy`) in an embedded terminal rather than re-implementing its UI (plan mode, prompts, `/` commands, MCP management…), so new agent features work for free.
 
 `gpui-term` is a **standalone crate** (MIT OR Apache-2.0, depends only on `gpui` and `alacritty_terminal`):
 
@@ -223,7 +224,7 @@ The AI tab runs the real agent CLI in an embedded terminal rather than re-implem
 - **Scrollback memory**: alacritty uses 24 bytes per cell, whole-width rows (100 cols × 10k lines ≈ 24MB). A terminal not laid out for 60s has scrollback older than the newest 1000 lines packed into `Frozen` (≈1/7–1/10 size) on a 30s timer, and restored before layout, resize, scrolling, search, selection, or the first timeline sync. Freezing shifts "scrollback + screen" indices (`Frozen::head`, `Timeline::sync_head` follow it). New `&mut self` methods that read history must `thaw()` first; `Terminal::text()` excludes frozen lines. Never freeze in the alternate screen.
 - Programs **query** colors (OSC 11) and size / cursor; replies to `PtyWrite` / `ColorRequest` / `TextAreaSizeRequest` must be written back, or Claude Code guesses the wrong theme. A `min_contrast` of 3:1 keeps hard-coded colors readable.
 - `alacritty_terminal` doesn't set `TERM`, and Finder-launched apps have no `LANG`; gtree sets both.
-- Agents are started via `$SHELL -lic 'claude; exec $SHELL -l'` (interactive + login so PATH is complete).
+- Agents are started via `$SHELL -lic '<agent command>; exec $SHELL -l'` (interactive + login so PATH is complete); each provider's `AgentProvider::spawn_command` builds the command.
 - When gtree is launched from inside a Claude Code session, `main.rs` clears the inherited session markers and `ANTHROPIC_*` variables (`forget_parent_claude_session`), otherwise child sessions stop saving transcripts or use stale credentials.
 - Resizes are debounced (`resize_settled`: first one immediately, then the last after 150ms idle); dragging a split divider uses `hold_resize`.
 - Closing a terminal: record process tree → SIGTERM → SIGKILL after 3s → only then close the PTY (closing the PTY first deadlocks shell and agent).
@@ -232,18 +233,24 @@ The AI tab runs the real agent CLI in an embedded terminal rather than re-implem
 
 ## Agent session history (core/claude_sessions.rs, state/history.rs)
 
-Answers "which Claude Code sessions did this repo have". Source: `~/.claude/projects/<encoded start dir>/<sessionId>.jsonl` (`$CLAUDE_CONFIG_DIR` first). Read-only; gtree never writes `~/.claude/`.
+Answers "which agent sessions did this repo have". Sources:
 
-- **Attributed by each record's `cwd`**, not by folder name (the folder is the start directory, and its name can't be decoded back to a path). All folders are scanned; `sessions_under(roots)` filters by path components.
+- Claude Code: `~/.claude/projects/<encoded start dir>/<sessionId>.jsonl` (`$CLAUDE_CONFIG_DIR` first).
+- Codex: `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl` (default `~/.codex`); session names from `session_index.jsonl`.
+- Antigravity: `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/<conv-id>/.system_generated/logs/transcript.jsonl`; prompts in `history.jsonl` in the same directory.
+
+All read-only; gtree never writes to these directories.
+
+- **Attributed by each record's `cwd`**, not by folder name (the folder is the start directory, and its name can't be decoded back to a path). All folders are scanned; `sessions_under(roots)` filters by path components. Each file remembers which agent it belongs to (`Agent`); summaries and search hits carry it.
 - **Incremental**: each file stores a parsed byte offset (always after a newline); a trailing half line waits for the next read. A shorter file means rewritten → reparse.
 - **Lazy fields**: `message` / `attachment` stay `RawValue` until a record could be a human prompt.
 - **Disk cache** (`with_cache`, `~/.gtree/session-index.json`, 0600): per-file (offset, aggregate) pairs, so a stale cache only means more incremental reading. Bump `CACHE_VERSION` whenever `ingest*` output changes. `refresh` never writes; `state/history.rs` saves in the background (at most every 60s; temp file + rename). Claude-only indexes (`ask::target_of`, `gtree claude-sessions`) read the cache but never write it.
 - **One index per UI process** (`shared_index()`, `OnceLock`) shared by ⌘Y history and the collaboration view.
-- **"Human prompt" detection**: most `type=user` records are tool results; `<…>`-prefixed text is system wrapping; messages typed while the agent works are `queued_command` attachments (excluding `origin.kind = task-notification`). Only `<folder>/<id>.jsonl` is read; `<id>/subagents/*.jsonl` belongs to the parent.
-- **Replay = display-only terminal**: `load_transcript` rebuilds entries (`core/transcript.rs` merges blocks and backfills tool results; unanswered tool calls are `Interrupted`), `transcript::to_ansi` lays them out like Claude Code (`❯`, `⏺`, `⎿`, colored diffs), and `gpui_term::Terminal::display` shows it. `claude --resume` can't be used because it only draws a recap + last turn.
+- **"Human prompt" detection** (Claude Code): most `type=user` records are tool results; `<…>`-prefixed text is system wrapping; messages typed while the agent works are `queued_command` attachments (excluding `origin.kind = task-notification`). Only `<folder>/<id>.jsonl` is read; `<id>/subagents/*.jsonl` belongs to the parent.
+- **Replay = display-only terminal**: `load_transcript` recognizes the agent's format from the file and rebuilds entries (`core/transcript.rs` merges blocks and backfills tool results; unanswered tool calls are `Interrupted`), `transcript::to_ansi` lays them out like Claude Code (`❯`, `⏺`, `⎿`, colored diffs), and `gpui_term::Terminal::display` shows it. `claude --resume` can't be used because it only draws a recap + last turn.
 - **Search**: prompt and reply text (no tool output / thinking) with jsonl line numbers stays in memory. Queries are in-memory substring matches: multi-word AND, ASCII-case-insensitive via a regex literal (`CiTerm`) so byte offsets map back to the original; CJK needs no tokenizer. Results are grouped per session in `state/history.rs`. Opening a result runs `Terminal::find` in the replay and jumps to the first hit.
 - Stale results (from a previous repo or selection) are discarded.
-- CLI: `gtree claude-sessions [--search <q>]` (JSON).
+- CLI: `gtree claude-sessions [--search <q>]` (JSON). Agents look up past work through the MCP tools `history` / `recall`, which read ledger turns (see "Timeline").
 
 ## Files and editing (core/filetree.rs, views/panes.rs, views/file*.rs)
 
@@ -357,6 +364,7 @@ Claude Code (`claude_integration.rs`), Codex (`codex_integration.rs`) and Antigr
 
 `gtree install-claude` / `uninstall-claude` and the settings panel share `claude_integration.rs`. Install: write `agent-hook.sh`, `session-context.sh`, `edit-guard.sh` (generated by `hook_kit`, calling `~/.gtree/bin/gtree`) into the install dir (default `~/.claude/gtree`) → back up `~/.claude/settings.json` → remove own old entries → add enabled entries from the `HOOKS` table → remove scripts at old locations → `claude mcp add -s user gtree -- <gtree> mcp`. Each step returns a structured `Report`, translated by the caller.
 
+- Events registered in `HOOKS`: SessionStart (state + context), UserPromptSubmit, PreToolUse (`Edit|Write|MultiEdit|NotebookEdit|Bash|Task` reported; edit tools also get the collision check; Bash also gets a check that intercepts `git worktree add` once per session per repo and suggests reusing an idle worktree; `mcp__gtree__read_message` gets one that makes Claude Code show its own confirmation before a teammate's message is read), PostToolUse (Bash), Notification, Stop, StopFailure, SessionEnd.
 - **Own entries** = entries containing the full path of a gtree script under any directory ever installed to — never a directory prefix (a user may choose `~/.claude` itself). Other tools' and the user's entries are never touched. Use exact `PreToolUse` matchers, never `*`.
 - **Record** in `~/.gtree/settings.json` → `claude_integration`: `dir`, `past_dirs`, `disabled_hooks`, `installed`, `known_hooks` (hooks added in newer versions show as `NewHooks` and are auto-installed on launch), `created_settings`.
 - **Status** (`status()`, reads a few small files): installed = own entries present; needs update = disabled entries present / old-location entries / scripts missing / script points to something other than the fixed entry / script or command differs from the current template / unreadable settings. **Changing the script template makes every installation "needs update"** (release builds auto-upgrade on launch). MCP is checked separately (`mcp_status`, slow, in the background).
@@ -365,21 +373,28 @@ Claude Code (`claude_integration.rs`), Codex (`codex_integration.rs`) and Antigr
 
 ### Edit collisions and agent-to-agent messages (`gtree-net/guard.rs`, `gtree edit-guard`)
 
-- `agent-event` records Edit / Write PreToolUse into the ledger `edits` table (session, worktree, relative path). A separate PreToolUse hook matching only edit tools checks whether another **live** session in the same worktree edited this file within 30 minutes and after my last edit; if so it returns `additionalContext` (no `permissionDecision`: never blocks or prompts).
-- **Files changed by Bash**: PreToolUse(Bash) stores the start time (ms) in `~/.gtree/bash/<session>`; PostToolUse runs `git status --porcelain -z` and claims uncommitted files modified after that time.
-- **Messages** (MCP `tell`): a `links` row with action = tell, status = pending. `edit-guard` delivers pending messages via `additionalContext` on the recipient's PreToolUse (edit) / PostToolUse (Bash) / UserPromptSubmit and marks them done; on Stop, if someone awaits a reply, it returns `decision: block` with the messages. Automatic notices (`[auto]` / `[自动]`) are delivered but never block.
+- `agent-event` records file-editing tool calls into the ledger `edits` table (session, worktree, relative path). A separate PreToolUse hook matching only edit tools checks whether another **live** session in the same worktree edited this file within 30 minutes and after my last edit; if so it returns `additionalContext` (no `permissionDecision`: never blocks or prompts). Per agent: Claude Code uses the Edit / Write tools, Codex `apply_patch` (paths parsed from the patch, `agent::patch_files`); Antigravity has no PreToolUse, so edits are recorded afterwards on PostToolUse and warnings / messages are injected on PreInvocation.
+- **Files changed by Bash** (Claude Code, Codex): PreToolUse(Bash) stores the start time (ms) in `~/.gtree/bash/<session>`; PostToolUse runs `git status --porcelain -z` and claims uncommitted files modified after that time. Antigravity's `run_command` has no start time, so its file changes are not attributed.
+- **Messages** (MCP `tell`): a `links` row with action = tell, status = pending. `edit-guard` delivers pending messages via `additionalContext` on the recipient's PreToolUse (edit) / PostToolUse (Bash) / UserPromptSubmit (PreInvocation for Antigravity) and marks them done; on Stop, if someone awaits a reply, it returns `decision: block` with the messages. Automatic notices (`[auto]` / `[自动]`) are delivered but never block.
 - `record_and_notify`: the session whose file was changed by someone else also gets an automatic notice. `guard::on_stop`: on Stop, sessions that exchanged messages in the last 30 minutes get "I finished this turn, changed …". Bash errors mentioning another live session's half-finished file suggest using `tell`.
 - `who_touches` lists per-session edits (last 2h); sessions refer to each other by the first 8 chars of the id (`guard::short`).
 
 ### Codex integration (`codex_integration.rs`)
 
-- Hooks are Claude-compatible; scripts live in `~/.codex/gtree/`, `agent-event` gets `--agent codex`. Installed into global `~/.codex/hooks.json` (repo-level config doesn't apply; `codex exec` runs no hooks). Each command is wrapped as "run if the script exists, else return `{}`".
+- Hooks are Claude-compatible; scripts live in `~/.codex/gtree/`, `agent-event` gets `--agent codex`. Installed into global `$CODEX_HOME/hooks.json` (default `~/.codex`; repo-level config doesn't apply; `codex exec` runs no hooks). Each command is wrapped as "run if the script exists, else return `{}`". Registered: SessionStart (state + context), UserPromptSubmit, PreToolUse (`Bash|apply_patch|request_user_input`; `apply_patch` also gets the collision check), PermissionRequest, PostToolUse (Bash), Stop.
 - **Trust via Codex's app-server**: `codex app-server` → `initialize` → `hooks/list` (keys, `currentHash`, `trustStatus`) → `config/batchWrite` upsert `hooks.state` → `hooks/list` to verify all trusted (~2s). Only if that fails, fall back to computing the hash and editing `config.toml` (`[hooks.state."<path>:<event>:<group>:<handler>"]`, sha256 over the sorted-key JSON). Trust is positional: our groups are replaced in place, new ones appended; when removing our groups shifts others, their trust state is moved (`others_moved` + `rename_state_blocks`).
 - Repos opened in gtree are added as trusted Codex projects (`trust_project`). PreToolUse `request_user_input` counts as "waiting". No Notification (approval = PermissionRequest), no SessionEnd. `apply_patch` paths are parsed from the patch (`agent::patch_files`). MCP subprocesses find their session by walking up to the codex process (`mcp::session_by_agent_pid`). Stop's `last_assistant_message` is the turn summary.
 
+### Antigravity integration (`antigravity_integration.rs`)
+
+- Hooks go into `~/.gemini/config/hooks.json` (`GTREE_AGY_CONFIG_DIR` overrides), reading and writing only the top-level key `"gtree"`; MCP is registered in `mcp_config.json` in the same directory under `mcpServers["gtree"]` (with `GTREE_AGENT=antigravity`). Scripts live in `~/.gemini/config/gtree/`.
+- Registered: SessionStart (state + context), PreInvocation (state + collision warnings / messages), PostToolUse (`edit_file|write_file|run_command`, report only, always outputs `{}`), Stop (state + block while someone awaits a reply).
+- Cost of having no PreToolUse (see the contract table): files changed by `run_command` and agy's `ask_question` ("asking you") are not recognized.
+- The terminal title carries no session info, so tab names and session restore use agy's own prompt log (`history.jsonl`, `AgentProvider::prompt_log`).
+
 ### Ask
 
-`ask::target_of` uses the session id from hook state, else the session index. The fork runs in the other session's working directory with `GTREE_FORK=1`: its MCP refuses to ask further and its hook events are ignored (they would overwrite the other worktree's state). Fork session ids are stored in the ledger so history can hide them.
+`ask::target_of` uses the session id from hook state, else the session index. Only **Claude Code** sessions can be asked for now (`claude -p --resume <session> --fork-session`). The fork runs in the other session's working directory with `GTREE_FORK=1`: its MCP refuses to ask further and its hook events are ignored (they would overwrite the other worktree's state). Fork session ids are stored in the ledger so history can hide them.
 
 ## Built-in iOS Simulator (crates/gtree-sim + gtree-net sim_*.rs + views/sim_*.rs)
 
@@ -408,7 +423,7 @@ Agents call MCP tools (`sim_open`, `sim_list_devices`, `sim_tap`, `sim_swipe`, `
 
 ## Phone remote access
 
-Product and protocol: [mobile.md](mobile.md). `gtree-remote` is synchronous threads (no tokio) and knows nothing about GPUI; the UI implements `Host` and pushes agent state with `Server::set_agents`.
+Product and protocol: [mobile.md](mobile.md). `gtree-remote` is synchronous threads (no tokio) and knows nothing about GPUI; the UI implements `Host` and pushes agent state (all three agents) with `Server::set_agents`.
 
 ### Conversation view (gtree-core/convo.rs → gtree-remote/convo.rs → gtree-ui/remote/convo.rs, views/say.rs)
 
@@ -417,6 +432,8 @@ transcript jsonl ──gtree_core::convo──▶ ConvoEvent ──remote/convo.
   ▲ hook state (transcript path, tab)    phone say / key / img ──▶ remote/convo.rs::handle ──▶ RootView::say_to_tab_with ──▶ terminal
 ```
 
+The conversation view reads **Claude Code** transcripts (paths validated under `~/.claude/projects`).
+
 - `gtree_core::convo`: `parse_line` (type whitelist), `Tail` (incremental by byte offset; shorter file → `epoch + 1`), `start_of_turns_before` (scan backwards in 64KB blocks), `skills`.
 - `gtree-remote::convo`: message format, cursors, chunked image upload (`ImgUpload`, ≤8MB).
 - `gtree-ui/remote/convo.rs`: one `Sess` per watched tab, **file reading on its own thread**; the UI thread resolves the transcript (validated under `~/.claude/projects`), merges state and handles input.
@@ -424,7 +441,7 @@ transcript jsonl ──gtree_core::convo──▶ ConvoEvent ──remote/convo.
 
 ### Permission prompts, push, devices
 
-- **Permission prompts** (`cc_prompt`): parsed only when hooks say `Waiting`; only menus numbered from 1 with exactly one `❯` item. The phone sends a `Fingerprint` (sha256 prefixes of question / details / options); the desktop re-parses with `confirm_key` and only presses a key on match. Real samples in `cc_prompt_samples/` (re-capture after Claude Code upgrades with `capture.py`).
+- **Permission prompts** (`cc_prompt`, Claude Code): parsed only when hooks say `Waiting`; only menus numbered from 1 with exactly one `❯` item. The phone sends a `Fingerprint` (sha256 prefixes of question / details / options); the desktop re-parses with `confirm_key` and only presses a key on match. Real samples in `cc_prompt_samples/` (re-capture after Claude Code upgrades with `capture.py`).
 - **Web Push** (`push`): VAPID key `~/.gtree/push-vapid` (0600); RFC 8291 `aes128gcm`; ES256 JWT, 12h; only https endpoints of Apple / FCM / Mozilla / WNS; 404 / 410 → `PushError::Gone`. Subscriptions live in `Device.push` in `~/.gtree/remote-devices.json`. `/sw.js` is served from `mobile/prototype/sw.js`. `gtree_remote::notify` (pure) decides what to push (`waiting_items`, `rpc_cards`), dedupes by card + start time, skips foreground devices (`Server::foreground`). Payloads (`notify::payload`) contain only a title, fixed body and card id — no command or question text.
 - **iOS app push** (`apns`): the app goes through a stateless push relay (`push-relay/`, Cloudflare Worker, self-hostable). The phone registers with the relay for a ticket and hands it to the desktop (`Device.apns`); the desktop encrypts the same payload with ChaCha20-Poly1305, signs the request with its identity key and POSTs `<relay>/v1/push`; 410 → `drop_apns`. Relay URLs must be https and resolve to public addresses. Test vectors: `push-relay/test/vectors.json`.
 - **Device identity** (`ident`, `devices`): the E2E channel (`e2e::Channel`) carries the handshake `Binding`; `ident::verify` checks the hello's Ed25519 signature (`verify_strict`), the commitment, and computes a per-connection check code. Devices are looked up by `Claim` (`Signed` / `Unsigned` / `Internal`). Phone side: `remote/ident.ts`, keys in `device.ts`.
@@ -450,7 +467,7 @@ transcript jsonl ──gtree_core::convo──▶ ConvoEvent ──remote/convo.
 
 ## Handoff: tasks that survive switching agents (core/task.rs, quota.rs + net/handoff.rs + views/handoff_card.rs)
 
-Design: [handoff.md](handoff.md).
+Design: [handoff.md](handoff.md). The receiving agent can be any of the three.
 
 ```
 hook (SessionStart / UserPromptSubmit / StopFailure) ── gtree agent-event ──▶ handoff::on_hook (same process, same ledger connection)
@@ -474,10 +491,10 @@ entry: MCP handoff / gtree handoff <agent> / UI (banner, tab context menu)
 
 ## Delegation and agent plugins (gtree-net/gui_rpc.rs, orchestrate.rs, plugins.rs + views/gui_rpc.rs)
 
-Agents directing other agents = **primitives** (gtree) + **plugins** (workflows composed from primitives).
+Agents directing other agents = **primitives** (gtree) + **plugins** (workflows composed from primitives). All three agents can be delegated to and can delegate through the same `gtree mcp`.
 
 ```
-claude ──MCP──▶ gtree mcp ──┬─ wait_tab_idle / read_tab_result: state files + transcript only (orchestrate.rs), works without the UI
+agent  ──MCP──▶ gtree mcp ──┬─ wait_tab_idle / read_tab_result: state files + transcript only (orchestrate.rs), works without the UI
                             ├─ list_tabs / read_tab_screen / open_agent_tab / send_to_tab / request_approval / interrupt_tab
                             │     └─ gui.sock v2: one line {"v":2,"rpc":Cmd} → executed on the UI main thread → one line Reply
                             │         needs a user click → Pending{id}; UI writes ~/.gtree/rpc/<id>.json, MCP polls; Esc → Withdraw
@@ -488,7 +505,7 @@ claude ──MCP──▶ gtree mcp ──┬─ wait_tab_idle / read_tab_result
 - **Finding the UI**: `GTREE_SOCK` (injected into embedded terminals) first, then release / dev sockets; path rule `gui_rpc::socket_for` is shared.
 - **Channel hardening**: `~/.gtree` 0700, socket 0600; requests ≤ `MAX_LINE` (512KB); random pending ids plus a random `nonce` checked by `read_result`; `ReadScreen` needs no card but the caller must be identifiable as an agent from the socket peer.
 - **Detecting "done"** (`orchestrate::wait`): hook state Idle, or Waiting with `IDLE_WAIT_MESSAGE` = done; other Waiting = needs a human, return immediately. Because "not started yet" and "already done" both look idle, the dispatch time is recorded (`~/.gtree/rpc/kicks/<tab>`, cross-process) and a turn after it counts as done. Esc interrupts don't fire Stop, so after 45s of hook silence (`STALE_ASK_SECS`) the UI's title-only state (`list_tabs` `title_state`) is consulted.
-- **Guards** (`check_limits`, before and after approval): delegated tabs export `GTREE_DELEGATE_DEPTH=<n>`; depth ≥ `MAX_DEPTH` (2) is refused. Since env vars can be altered, the UI derives depth itself (`LOCAL_PEERPID` → `agent_origin_of` up the process chain → hook state → `RpcState.delegated`) and takes the max. ≥ `MAX_ACTIVE` (4) working delegated tabs is refused.
+- **Guards** (`check_limits`, before and after approval): delegated tabs export `GTREE_DELEGATE_DEPTH=<n>`; depth ≥ `MAX_DEPTH` (2) is refused. Since env vars can be altered, the UI derives depth itself (`LOCAL_PEERPID` → `agent_origin_of` up the process chain to claude / codex / agy → hook state → `RpcState.delegated`) and takes the max. ≥ `MAX_ACTIVE` (4) working delegated tabs is refused.
 - **Ledger lifecycle**: written by the MCP process: `Pending` → `Running` → `Done` / `Failed` (from `wait_tab_idle`) or `Rejected`. If the requester isn't waiting, the delegate's background `gtree checkpoint` posts an automatic "done + summary" (`orchestrate::on_delegated_turn_done`). All finishes go through `Ledger::finish_running_link` (first writer wins). Closed delegated tabs are marked `Failed` by a 10s sweep.
 - **Always allow**: preference `delegate.trusted`, lines of "source project root \t target project root". The source is determined by the UI (`Peer::of`); unidentifiable sources always get a card without "always allow". Trusted `SendInput` only applies to tabs in `RpcState.delegated`.
 - **Trust prompt**: when answering Claude Code's "trust this folder" for an approved new tab, move to "Yes, I trust this folder" first — the default is "No, exit" (`trust_prompt`).
@@ -514,7 +531,7 @@ Finder "Open With" / open -a (app.on_open_urls, file:// URLs) ─────┼
 
 ## Timeline, snapshots, AI annotation
 
-- **Timeline** (replaces snapshots): each agent turn is a row in the ledger `turns` table; changes are stored as checkpoints at `refs/gtree/agent/<session>` (see [agent-network.md](agent-network.md)). The UI reads `turns_for_workdir`; selecting a turn computes the tree diff `<checkpoint>^..<checkpoint>` (`compute_ref_diff`) into `snap_files`, reusing the diff list and content view. A checkpoint's parent is the first of (latest checkpoint in this worktree, this session's previous checkpoint, HEAD) that has the current HEAD as ancestor, so a new session's first turn doesn't claim the previous session's uncommitted changes. Restore (`memory::restore`) writes back only files changed in that turn; it doesn't touch the index or branch.
+- **Timeline** (replaces snapshots): each agent turn is a row in the ledger `turns` table; changes are stored as checkpoints at `refs/gtree/agent/<session>` (see [agent-network.md](agent-network.md)). The UI reads `turns_for_workdir`; selecting a turn computes the tree diff `<checkpoint>^..<checkpoint>` (`compute_ref_diff`) into `snap_files`, reusing the diff list and content view. A checkpoint's parent is the first of (latest checkpoint in this worktree, this session's previous checkpoint, HEAD) that has the current HEAD as ancestor, so a new session's first turn doesn't claim the previous session's uncommitted changes. Restore (`memory::restore`) writes back only files changed in that turn; it doesn't touch the index or branch. Agents read the same data through the MCP tools `history` (recent turns on a worktree) and `recall` (search turns across all projects).
 - **Legacy snapshots**: 5-slot ring per worktree of uncommitted changes, with compare and rollback. No longer recorded by hooks; `gtree snapshot` and existing data remain, with a read-only entry in the timeline.
 - **AI annotation** (gtree-ai, not wired in): lazily generate one-line summaries for unlabeled turns from their diff, concurrently with a limit (default 5), written back as they complete.
 

@@ -35,8 +35,8 @@ worktree**.
 - **Agent**: an agent session in a worktree. Sessions started in gtree's embedded terminal are fully managed (gtree owns
   the terminal); sessions the user started in another terminal can be looked at and asked (the transcript is on disk), but
   not delegated to.
-- **Dependency edge**: detected automatically (Cargo path/git dependencies, package.json dependencies and workspaces…) or
-  declared by the user ("website calls backend's API").
+- **Dependency edge**: detected automatically from manifests (Cargo `path` / `git` dependencies; npm `file:` / `link:`
+  dependencies and package names; Go `require` / `replace`) or declared by the user ("website calls backend's API").
 - **Chain**: the call tree of one collaboration. Whoever you are talking to is the root; when it looks at / asks /
   delegates to others, children grow beneath it. Several chains can exist at once.
 
@@ -44,7 +44,7 @@ worktree**.
 
 | Action | Mechanism | Disturbs the other agent | Cost |
 |---|---|---|---|
-| **Look** | Query the ledger: which project/branch the other agent is on, what it is doing, which files it touched, its declared intent | No | ~0, no model call |
+| **Look** | Query the ledger and git: which project/branch the other agent is on, what it is doing, which files it touched | No | ~0, no model call |
 | **Ask** | `claude -p --resume <their session> --fork-session "<question>" --output-format json`; take the answer, discard the fork | No | One model call |
 | **Delegate** | Open a new, visible agent tab in the target worktree for this task (after the user approves) | No | A full task |
 
@@ -53,7 +53,8 @@ transcript is unchanged (same line count and hash); the JSON answer includes `re
 `usage` and hits the prompt cache. Each ask leaves a fork transcript behind, so gtree records fork ids in the ledger and
 keeps them out of the normal conversation list.
 
-Note: `claude -p` usage is billed separately from a Claude subscription's interactive quota.
+Asking works with Claude Code sessions (it relies on `claude --fork-session`). Note: `claude -p` usage is billed separately
+from a Claude subscription's interactive quota.
 
 ## The view (Inbox)
 
@@ -79,7 +80,7 @@ as a read-only replay (activating another app's window would need the Automation
 |---|---|---|
 | Registry | Knows the projects, worktrees, agent processes, and which process is which session | gtree spawned the processes (owns the PTY) and receives session ids from hooks |
 | Switchboard | Agents don't talk directly; everything goes through gtree's MCP tools | An agent could run `claude -p` itself, but wouldn't know the other session's id, and nobody could see or control it |
-| Gatekeeper | Approval, depth limit, concurrency limit, no recursive asking, not interrupting a busy agent | Rules can only be enforced at a central point | Rules can only be enforced at a central point |
+| Gatekeeper | Approval, depth limit, concurrency limit, no recursive asking, not interrupting a busy agent | Rules can only be enforced at a central point |
 | Recorder | Every look / ask / delegation is written to the ledger | Source for the map and for looking back |
 | Window | Draws the process so a human can step in at any time | Users should see how it works underneath |
 
@@ -92,15 +93,16 @@ milliseconds, so hooks never stall the conversation). rusqlite bundled; local on
 
 | Table | Contents | Source |
 |---|---|---|
-| projects / worktrees | Registry | Opened repositories + worktree scan |
+| projects | Registered projects (root, name) | Opened repositories; MCP and hooks register unknown ones |
 | deps | Dependency edges (automatic / manual) | Manifest scan + user declarations |
-| sessions | Agent sessions: project, worktree, branch, terminal tab, whether it is a fork | Hooks + transcript scan |
-| events | Append-only: session start/end, prompts, files touched, state changes | Hooks |
-| links | Edges of a chain: who looked at / asked / delegated to whom, question, answer, duration, cost, approval state | MCP calls |
-| turns | One row per turn: prompt, summary, files, checkpoint | Stop hook |
+| events | Append-only: session start/end, prompts, state changes | Hooks |
+| edits | Which session edited which file, for collision warnings | Hooks |
+| links | Edges of a chain: who looked at / asked / delegated to whom, question, answer, duration, cost, status, fork session id | MCP calls |
+| turns | One row per turn: prompt, summary, files, checkpoint, task | Stop hook |
+| tasks / task_events | Tasks and their timelines (see [handoff.md](handoff.md)) | Hooks + handoff |
 
-Most of the ledger is an index over things that can be rebuilt (transcripts, git). Data that exists only in gtree: intents,
-handoff summaries, questions and answers on chains, manual dependency edges.
+Most of the ledger is an index over things that can be rebuilt (transcripts, git). Data that exists only in gtree: handoff
+summaries, task timelines, questions and answers on chains, manual dependency edges.
 
 Hook events are appended to the ledger in addition to the per-worktree agent state files, which the UI still reads.
 Projects are registered when opened; MCP and hooks register unknown projects on the fly. Every "look" MCP call is also
@@ -114,11 +116,12 @@ recorded, so "who is looking at whom" is visible too.
 |---|---|---|
 | `who_is_working(project?)` | Look: which agents are working, on what | Automatic |
 | `who_touches(path)` | Look: who is changing this file (including projects that depend on it) | Automatic |
-| `project_deps(project)` | Look: what this project depends on and what depends on it | Automatic |
-| `history(branch)` | Look: previous turns and handoff summaries on this branch | Automatic |
+| `project_deps(project?)` | Look: what this project depends on and what depends on it | Automatic |
+| `history(worktree?)` | Look: previous turns and handoff summaries on a worktree | Automatic |
 | `recall(query)` | Search earlier turns across projects | Automatic |
-| `ask(agent, question)` | Ask: answered by a session fork | Automatic |
+| `ask(worktree, question)` | Ask: answered by a session fork | Automatic |
 | `tell` / `read_message` / `wait_reply` | Leave a message for another session and read replies | Automatic |
+| `handoff` / `task` | Hand the current task to another agent; read a task's timeline (see [handoff.md](handoff.md)) | **Handoff needs approval** |
 | `open_agent_tab`, `send_to_tab`, `wait_tab_idle`, `read_tab_result`, … | Building blocks for delegation (the built-in `delegate` plugin combines them) | **Opening a tab and sending text need approval** |
 
 There is also a set of simulator tools (`sim_*`, listed only when Xcode is installed); see architecture.md ("Built-in iOS
@@ -147,7 +150,7 @@ dependency edges and file overlap) — more would distract the agent.
 ## Delegation
 
 An agent can hand a complete task to another worktree. gtree shows a **Delegation request** card (who, where, what to
-open, the exact instructions); only after you approve does a visible Claude Code / Codex tab open there. When it finishes,
+open, the exact instructions); only after you approve does a visible Claude Code / Codex / Antigravity tab open there. When it finishes,
 the result is reported back to the requesting agent. The same card can be approved or rejected from the phone; handling
 it on one side removes it from the other. "Always allow for this project" is set on the desktop only.
 
@@ -176,6 +179,4 @@ source shown before approving. Answers from "ask" go back to someone else, so as
 ## Open questions
 
 - Is forking a session that an interactive process is still writing to always safe?
-- Which ecosystems to cover next in dependency detection (Rust / JS today; Go and others later).
-- Declared "intent" depends on agents reporting it, which needs matching prompts (see
-  [integrations/claude-code/](../integrations/claude-code/)).
+- Which ecosystems to cover next in dependency detection (Cargo / npm / Go today).

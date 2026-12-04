@@ -1,11 +1,11 @@
 # Development
 
-> 中文版: [development.zh-CN.md](development.zh-CN.md) (more detailed).
+> 中文版: [development.zh-CN.md](development.zh-CN.md)
 
 ## Prerequisites
 
 ```bash
-# 1. Rust (nightly, required by GPUI)
+# 1. Rust (we develop on nightly; stable is untested)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 rustup default nightly
 
@@ -17,9 +17,9 @@ sudo apt install libvulkan-dev libxcb-xfixes0-dev pkg-config
 
 # Windows: Visual Studio Build Tools 2022
 
-# 4. AI tab: the Claude Code CLI (`claude`). gtree starts it through your shell with `-lic` (login + interactive),
-#    so if `claude` works in your terminal it works in gtree — PATH comes from .zprofile / .zshrc,
-#    even when gtree is launched from Finder / Dock.
+# 4. AI tab: the CLI of each agent you use — Claude Code (`claude`), Codex (`codex`), Antigravity (`agy`).
+#    gtree starts them through your shell with `-lic` (login + interactive), so if the command works in your
+#    terminal it works in gtree — PATH comes from .zprofile / .zshrc, even when gtree is launched from Finder / Dock.
 ```
 
 If your `cargo` defaults to the Cranelift backend for local crates, build with `CARGO_DEV_CRANELIFT=0`
@@ -32,7 +32,7 @@ If your `cargo` defaults to the Cranelift backend for local crates, build with `
 cargo run -p gtree-ui -- --repo /path/to/your/git/repo
 # Run, detecting the repository from the current directory
 cargo run -p gtree-ui
-cargo run -p gtree-ui -- --repo . --tab ai   # open a view directly: overview graph diff snapshot file ai network
+cargo run -p gtree-ui -- --repo . --tab ai   # open a view directly: ai / graph / diff / network
                                              # (omit to return to the last one)
 
 # Tests
@@ -55,8 +55,8 @@ scripts/bundle-macos.sh [release|debug] && open target/gtree.app
 - **Builds from source do not auto-update.** Only the official release bundle checks for updates.
 - The build commit is in `CFBundleVersion` (`-dirty` if the work tree had changes):
   `defaults read target/gtree.app/Contents/Info.plist CFBundleVersion`.
-- The Claude Code integration (installed from Settings or `gtree install-claude`) calls a fixed entry point,
-  `~/.gtree/bin/gtree`, which forwards to the real binary. The official release re-points it to itself on every launch; dev builds
+- The agent integrations (Claude Code, Codex, Antigravity; installed from Settings or `gtree install-claude` /
+  `install-codex` / `install-antigravity`) call a fixed entry point, `~/.gtree/bin/gtree`, which forwards to the real binary. The official release re-points it to itself on every launch; dev builds
   don't. To route hooks to your own build temporarily, click "Reinstall" in its settings (or run
   `target/release/gtree install-claude`); it stays until the official release starts again.
 
@@ -113,18 +113,24 @@ gtree claude-sessions [--repo <path>] [--search <q>]  # this repository's Claude
 gtree snapshot --repo <path> --label "<summary>"      # (legacy) record a snapshot; superseded by timeline checkpoints
 gtree agent-event                                     # read an agent hook event from stdin (called by hooks)
 gtree install-claude [--dir <path>] [--no-mcp]        # install the Claude Code integration (hooks + MCP + session context);
-                                                      # Settings → Claude Code integration is easier
+                                                      # Settings → Agents is easier
 gtree uninstall-claude [--no-mcp]                     # remove gtree's hook entries (incl. old locations), scripts, MCP
+gtree install-codex | uninstall-codex [--no-mcp]      # same for Codex (~/.codex/hooks.json, marked trusted)
+gtree install-antigravity | uninstall-antigravity [--no-mcp]   # same for Antigravity (agy)
+gtree install-agent | uninstall-agent <claude|codex|antigravity> [--no-mcp]   # generic form of the above
 gtree install-cli [--auto]                            # put `gtree` on the system terminal's PATH
 gtree uninstall-cli                                   # remove it
 gtree deps [--json]                                   # dependencies between registered projects (re-detected first)
 gtree deps add <project> <depends-on> [note]          # declare a dependency manifests can't show (e.g. site → backend API)
 gtree deps rm <project> <depends-on>                  # remove a declared dependency
-gtree mcp                                             # MCP server for agents (stdio); registered by install-claude
+gtree mcp                                             # MCP server for agents (stdio); registered by the install-* commands
 gtree call <tool> key=value …                         # call one of gtree's agent tools from the command line
 gtree handoff <agent> [--note "…"] [--task <id>] [--force]   # continue this worktree's task with another agent (handoff.md)
 gtree session-context                                 # SessionStart hook: reads payload on stdin, prints additionalContext
+gtree edit-guard                                      # PreToolUse / PostToolUse / Stop hook: same-file edit warnings
 ```
+
+`<agent>` for `handoff` is `claude`, `codex` or `antigravity`.
 
 The hook sub-commands (`agent-event`, `edit-guard`, `session-context`) always exit 0 and print a valid "pass" response for that
 agent and event, whatever the input (garbage JSON, non-git directory, empty stdin).
@@ -164,7 +170,9 @@ don't appear. Use a scratch repository. Devices are created per worktree, named 
 |---|---|
 | `GTREE_DB` | Ledger path (default `~/.gtree/gtree.db`); point tests / screenshots at a copy |
 | `GTREE_ASK_MODEL` | Model used by the "ask" fork (default: same as the target session; e.g. `haiku` to save cost) |
-| `GTREE_CLAUDE_BIN` | Path to `claude` (when launched without your shell PATH) |
+| `GTREE_CLAUDE_BIN` | Path to `claude` used for "ask" forks (when launched without your shell PATH) |
+| `GTREE_CODEX_BIN` / `GTREE_AGY_BIN` | Path to `codex` / `agy`, checked before PATH |
+| `GTREE_AGY_CONFIG_DIR` | Antigravity config directory (default `~/.gemini/config`); point tests at a temp dir |
 | `GTREE_SIM_DIR` | Simulator registry (default `~/.gtree/sim`), device set in `devices/`; MCP process and UI must agree |
 | `GTREE_SIM_BUILD_DIR` | `sim_build` cache root (default `~/Library/Caches/gtree/build`) |
 | `GTREE_CRASH_DIR` | Where `sim_crashes` reads crash reports (default `~/Library/Logs/DiagnosticReports`) |
@@ -173,12 +181,12 @@ don't appear. Use a scratch repository. Devices are created per worktree, named 
 | `GTREE_WINDOW_SIZE` | `<w>x<h>` initial main window size (default 1280×800) |
 | `GTREE_LANG` | UI language (`en` / `ja` / `zh`) |
 
-Screenshot anything related to the Claude Code integration with a **temporary HOME**; never install / uninstall against your real
-`~/.claude`:
+Screenshot anything related to the agent integrations with a **temporary HOME**; never install / uninstall against your real
+`~/.claude`, `~/.codex` or `~/.gemini`:
 
 ```bash
 H=$(mktemp -d); mkdir -p $H/.claude
-HOME=$H GTREE_LANG=en GTREE_OPEN_SETTINGS=claude gtree --repo . --snapshot /tmp/claude-settings.png
+HOME=$H GTREE_LANG=en GTREE_OPEN_SETTINGS=agent gtree --repo . --snapshot /tmp/claude-settings.png
 HOME=$H gtree install-claude --no-mcp     # to capture the "installed" state
 ```
 
@@ -202,9 +210,10 @@ binary shows a "DEV" badge on its Dock icon.
 ## Launch flags (development / screenshots)
 
 ```bash
-gtree --repo . --tab network                         # open a view (graph / diff / snapshot = the three Changes sections)
+gtree --repo . --tab network                         # open a view: ai / graph / diff / network (graph and diff are
+                                                     # sections of Changes; old names overview / snapshot / timeline / file open ai)
 gtree --tab network --select /path/to/worktree       # pre-select a worktree in the network view
-gtree --tab file --find workspace                    # open cross-file search with this term
+gtree --find workspace                               # open cross-file search with this term
 gtree --tab network --snapshot out.png [--snapshot-delay 8]   # wait, capture own window to PNG, exit
 ```
 
@@ -337,19 +346,10 @@ gtree claude-sessions | jq '.sessions[] | select(.prompts < .total_prompts)'   #
   Same rules as the AI tab search: all words must match, ASCII case-insensitive, prompts and replies only. `line` is the 0-based line
   in the jsonl file.
 
-## AI configuration (planned; gtree-ai is not wired in yet)
+## `crates/gtree-ai`
 
-Create `.env` in the project root (not committed):
-
-```env
-GTREE_AI_PROVIDER=anthropic
-GTREE_AI_API_KEY=sk-ant-...
-GTREE_AI_MODEL=claude-haiku-4-5-20251001
-# or a local LLM (ollama)
-GTREE_AI_PROVIDER=openai_compatible
-GTREE_AI_BASE_URL=http://localhost:11434/v1
-GTREE_AI_MODEL=llama3
-```
+An unused prototype of a direct model client (configured by `GTREE_AI_*` environment variables). It is not a workspace member
+and nothing in gtree calls it; gtree doesn't call model APIs itself — the agents do.
 
 ## Phone app
 

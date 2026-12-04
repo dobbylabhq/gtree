@@ -1,6 +1,6 @@
 # Phone remote access
 
-> 中文版: [mobile.zh-CN.md](mobile.zh-CN.md) (more detailed).
+> 中文版: [mobile.zh-CN.md](mobile.zh-CN.md)
 
 Goal: when you are away from your computer you can clear everything that is "waiting for you" in under half a minute,
 and still operate the terminal exactly as you would at your desk. This page covers the architecture, the security model,
@@ -41,7 +41,7 @@ on demand, batched.
 | App framework | nsh (TSX UI, Rust core): one codebase for iOS / Android / web | Native controls and feel |
 | Terminal state | Desktop alacritty is the only terminal emulator; it splits output into finalized lines (in blocks) + a live screen | Emulate once, phone only draws |
 | Terminal on phone | "Terminal timeline": live screen at the bottom (xterm.js), history above, fetched in blocks and cached by fingerprint | Native scrolling; only the live area needs pushing |
-| Claude Code on phone | Default is the **conversation view** (reads the session log); the raw terminal is a secondary entry | Full-screen Claude Code keeps no scrollback |
+| Agents on phone | Claude Code opens in the **conversation view** (reads the session log), with the raw terminal as a secondary entry; Codex and Antigravity open the terminal page | Full-screen Claude Code keeps no scrollback; the others have no session log gtree reads |
 | Connection | LAN, Tailscale and relay can all be enabled at once; the phone picks a route | Corporate Wi-Fi often isolates clients |
 | Relay | Desktop dials out over WSS; generic tunnel (HTTP / SSE / WS, routed by `sha256(route token)`); Cloudflare Workers free plan (Durable Objects + hibernating WebSockets) — overage errors instead of billing. Each user can deploy their own; a team can share one | No port forwarding |
 | Encryption | End-to-end: X25519 + HKDF + ChaCha20-Poly1305, keyed by the connection code; the relay sees only ciphertext | The phone gets a shell |
@@ -56,7 +56,7 @@ connection code invalidates all phones; the desktop clearly shows when a phone i
 
 ## Routes: LAN, Tailscale, relay
 
-Settings → Remote access has three independent switches (preference `remote_routes`, comma-separated; older single-choice
+Settings → Remote control has three independent switches (preference `remote_routes`, comma-separated; older single-choice
 preferences migrate automatically).
 
 - **LAN**: listens on the LAN IP only (never a public interface). The LAN address is re-checked every 10 s in the background
@@ -215,9 +215,11 @@ JSON; times are unix seconds.
 | `POST /api/task` | `{ path, agent, prompt, rid }` → `{ tab }`: start a new task (see below) |
 | `WS /api/tl/<tab>` | Terminal timeline |
 | `WS /api/convo/<tab>?sid=&epoch=&off=` | Conversation view |
-| `GET /api/changes?path=<worktree>` | Changed files `[{ path, status, added, removed, binary, image }]` |
-| `GET /api/diff?path=&file=` | Single-file diff hunks |
-| `GET /api/image?path=&file=&rev=old\|new&w=<px>` | Image, downscaled to `w` |
+| `GET /api/file?tab=&path=&w=<px>` | An image path tapped in a terminal (relative to that terminal's directory), downscaled to `w` |
+| `GET /api/image?path=&file=&rev=old\|new&w=<px>` | A worktree image (`new` = working tree, `old` = HEAD), downscaled to `w` |
+| `GET` / `POST /api/push` | Push: the desktop's VAPID key and this device's state / hand over a Web Push subscription or an `apns` ticket |
+| `WS /api/term/<tab>` | Older whole-screen terminal sync, kept for compatibility (the phone uses `/api/tl`) |
+| `/api/changes`, `/api/diff` | Reserved; the desktop answers `501 not_implemented` |
 
 Notes:
 
@@ -231,7 +233,7 @@ Notes:
   (id `d:<id>`) with only Deny / Approve; unverified ones are amber and need a long press; "always allow this project" is
   desktop-only. Approval runs the same `rpc_decide` as on the desktop with all guardrails, and takes effect once.
 - **Starting a task from the phone** (`api_task`, `RootView::remote_start_task`): `path` must be exactly a worktree of an open
-  project; the agent must be installed and delegatable. It runs the same code as ⌘T-with-a-prompt on the desktop, including
+  project; the agent (Claude Code, Codex or Antigravity) must be installed and delegatable (`starters` in `/api/agents`). It runs the same code as ⌘T-with-a-prompt on the desktop, including
   answering Claude Code's "trust this folder" prompt. `rid` makes retries idempotent. Errors: `403 task_disabled`,
   `404 no_worktree`, `422 no_agent` / `bad_prompt`, `501` (desktop too old), `503 failed`. The phone UI
   (`pages/NewTask.tsx`, default line picked by `newtask.ts::pickDefault`) avoids worktrees with a busy agent and shows an amber
@@ -402,11 +404,11 @@ xcrun simctl install <device> <out dir>/gtree.app && xcrun simctl launch <device
 - Irreversible actions (disconnect, forget) expand an inline confirmation with consequences; no modal.
 - Tapping a notification opens that card, not the top of the stack.
 
-**Terminal**: long-press to select and copy (fallback "select text" sheet); IME composition is not sent until committed; paths
-are tappable (file → preview / diff, image → viewer).
+**Terminal**: long-press to select and copy (fallback "select text" sheet); IME composition is not sent until committed; image
+paths open the image viewer.
 
 **Image viewer**: zoom from the tap point, drag down to dismiss, pinch and double-tap zoom, swipe between images, checkerboard
-for transparency, before / after comparison (slider / overlay / side by side) on changed images.
+for transparency; before / after comparison (slider / overlay / side by side) on the Changes page.
 
 ## Testing
 
@@ -434,6 +436,7 @@ run, and a pass over the UX rules.
 ## Known limitations
 
 - Timeline: no jump-to-prompt UI yet, paths in history aren't tappable, scroll position resets on reconnect.
+- The Changes / diff pages exist only with demo data (`?demo=1`); the desktop doesn't serve `/api/changes` / `/api/diff` yet.
 - Conversation view: "desktop input has a draft" rejection and resume-after-disconnect are covered by unit tests only.
 - Not yet verified on a real device: local-network permission prompt, keychain under device signing, Universal Links, app push.
 - nsh gaps that need host-side native code: remote push, Live Activities, Face ID, Universal Link delivery; on iOS the WKWebView

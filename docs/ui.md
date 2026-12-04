@@ -1,6 +1,6 @@
 # User interface
 
-> 中文版: [ui.zh-CN.md](ui.zh-CN.md) (more detailed).
+> 中文版: [ui.zh-CN.md](ui.zh-CN.md)
 
 gtree's screens: layout, what each part shows, interactions, shortcuts and states. Architecture is in
 [architecture.md](architecture.md), feature status in [status.md](status.md).
@@ -9,7 +9,7 @@ gtree's screens: layout, what each part shows, interactions, shortcuts and state
 
 ```
 ┌──────────────────┬───────────────────────────────────────┬─────────────┐
-│ ●●●  ▯  ←  →     │ worktree  branch               Fetch  │ Files ...  ◨│ ← one row, drags the window
+│ ●●●  ▯  ←  →     │ (worktree home: pane tab strips)      │ Files ...  ◨│ ← one row, drags the window
 │                  ├───────────────────────────────────────┼─────────────┤
 │ ▤ Inbox       2  │                                       │             │
 │ ⇄ History        │      Main content (per view)          │ Right panel │
@@ -44,14 +44,18 @@ gtree's screens: layout, what each part shows, interactions, shortcuts and state
   Plain folders can be opened too ("Not a Git repository"; a button runs `git init` in place). Drag titles to
   reorder; right-click → **Rename** (inline; empty = folder name) / **Restore folder name**. The project title sticks
   to the top while scrolling its worktrees.
-- **Worktree row**: name + branch (dim). Click selects; double-click opens the graph; right-click = Git menu.
+- **Worktree row**: name + branch (dim). Click selects; double-click opens the graph; right-click = Git menu:
+  Push… (Push / Force Push with lease) · Pull · Pull --rebase · Create Merge Request · Commit (stage all) · Amend Last
+  Commit… · Rebase Current Branch… · Switch Branch… · New Branch… · New Worktree… · Discard Uncommitted Changes… · Remove
+  Worktree…. Results are toasts (errors persist; click copies output).
   - **With a task** (spinner / bell), clicking opens that conversation from any view — the exact terminal tab that
     raised it, focused so you can answer (sessions in other terminals open as a read-only replay). Otherwise
     clicking opens the line's **start page**.
   - **One row-end marker**: agent status icon if there's a task; else amber △ (same files changed elsewhere) or grey
     "+24 −3" (uncommitted lines).
-  - **Status icons**: spinner = working, ringing bell = waiting for you, red × = stopped, faint terminal = terminal
-    only; idle shows nothing. An "awaiting your reply" bell clears once you view that tab; permission prompts don't.
+  - **Status icons**: spinner = working, ringing bell = waiting for you, red × = stopped, the agent's own logo (brand
+    color) = open and idle, faint terminal = terminal only. An "awaiting your reply" bell clears once you view that
+    tab; permission prompts don't.
   - **Branch line**: latest MR icon (`git-pull-request` open, `git-merge` merged; hover card, click opens browser);
     a running gtree simulator shows "▯ iPhone 16" (teal with the agent's last action for 3 s).
 - **Several agents in one line** (`views/agent_rows.rs`): one child row each (status icon + tab name; waiting in
@@ -60,13 +64,15 @@ gtree's screens: layout, what each part shows, interactions, shortcuts and state
 - **Merged · N** (collapsed): merged lines (by git or merged MR) not in use. **AI temporary workspaces · N**:
   worktrees AI tools create for subtasks (`.claude/worktrees/agent-*`), collapsed.
 - **Collapsed projects** still list their in-use worktrees (waiting → running → open), dimmed, as an at-a-glance
-  strip; several agents show as small colored dots. Collapse state is per project, changed only by clicking the
-  title, persisted in `collapsed_projects`. One project is expanded at a time.
+  strip; lines with several agents still list their child rows. When the current project is collapsed, the selected
+  line shows there too, with its normal selection background. Collapse state is per project, changed only by clicking
+  the title, persisted in `collapsed_projects`. One project is expanded at a time.
 - **Teammates** (repos with someone else's commits in the last 30 days): share code you haven't handed to the team
   yet and see theirs. **Turn on** expands an inline confirmation (what's synced: uncommitted changes, new files,
   unsent commits; who sees it; what's excluded) → **Start sharing** / **Not now**. Then "You're sharing · Turn off";
   errors in red. Teammates are grouped by person, one row per branch (files · age; "may be out of date" after a day).
-  Click opens a read-only compare (main branch → their changes). Syncing is automatic.
+  Click opens a read-only compare (main branch → their changes). Syncing is automatic. If a teammate's identity
+  changes, nothing from them is shown until you click **It's really them**.
 - **Bottom row**: gear + language (`EN` / `日本語` / `中文`) opens Settings (grey "New version" tag when an update is
   ready); `plug` + count opens [Ports](#ports).
 - **Floating cards** (release builds, one at a time): *Update* ("Update to vX" + **Update and restart**, **Retry** on
@@ -75,8 +81,10 @@ gtree's screens: layout, what each part shows, interactions, shortcuts and state
 
 ### Toolbar and status bar
 
-- **Toolbar**: current worktree + branch, global **Fetch**.
-- **Status bar**: branch, "Uncommitted changes" / "No changes", fetch state, "Updated 2m ago". During
+- **Toolbar** (History view): current worktree + branch, global **Fetch**. A worktree home has no toolbar; its pane
+  tab strips double as the title bar.
+- **Status bar**: branch, "Uncommitted changes" / "No changes", fetch state, "Updated 2m ago"; relay and connected
+  phones when present. During
   merge/rebase/cherry-pick a red conflict banner with **Abort** (confirmed) / **Continue**. Right side: AIs on this
   worktree open **outside this window** ("1 AI open in iTerm", "another gtree window", "another terminal"); click for
   a session list, pick one to switch to that app or open a replay.
@@ -84,16 +92,16 @@ gtree's screens: layout, what each part shows, interactions, shortcuts and state
 ### Menus and shortcuts
 
 - **gtree**: About, Settings… ⌘,, Hide ⌘H, Hide Others ⌥⌘H, Quit ⌘Q (confirms if agents run in embedded terminals).
-- **File**: Open Repository… ⌘O, Clone Repository…, Close ⌘W. **⌘W closes one layer**: dialog → overlay → menu →
-  stash drawer → history overlay → replay → current tab (tabs running an AI confirm, with "Don't ask again") → window.
-- **View**: ⌘1 / ⌘2 / ⌘3 views, ⌘B sidebar, ⌘[ / ⌘] back / forward, ⌘\ / ⌘⇧\ split right / down, ⌃⌘ + arrows
+- **File**: Open Repository… ⌘O, Clone Repository…, New File… / New Folder…, Close ⌘W. **⌘W closes one layer**:
+  dialog → overlay → menu → stash drawer → history overlay → replay → current tab (tabs running an AI confirm, with "Don't ask again") → window.
+- **View**: ⌘1 / ⌘2 / ⌘3 views, ⌘B sidebar, ⌥⌘B files panel, ⌘[ / ⌘] back / forward, ⌘\ / ⌘⇧\ split right / down, ⌃⌘ + arrows
   (or ⌘⌥ + arrows outside the editor) focus pane, ⌘⇧↩ maximize pane, ⌥Z word wrap.
 - **Edit** (file editor): ⌘⌥F find & replace, ⌘⇧F search in files (always cross-file), ⌘/ line comment, ⇧⌥A block
   comment, ⌘D / ⌘⇧L next / all occurrences, ⌥↑↓ move line, ⇧⌥↑↓ copy line, ⌘⇧K delete line, ⌘L select line,
   ⌘↩ / ⌘⇧↩ insert line below / above, ⌥⌘[ / ⌥⌘] fold / unfold, ⌘K ⌘0 / ⌘K ⌘J fold all / unfold all.
 - **Go**: ⌘P file, ⌃G line, ⌘⇧O symbol in file, `#` in ⌘P workspace symbol, F12 definition, ⌥F5 / ⇧⌥F5 next /
   previous change, ⌃- / ⌃⇧- back / forward.
-- **AI view only**: ⌘T new-session picker, ⌘Y history. **Project map**: ⌘= / ⌘- / ⌘0.
+- **Worktree home only**: ⌘T new-session picker, ⌘Y history. **Project map**: ⌘= / ⌘- / ⌘0.
 - **Window**: Minimize ⌘M, Zoom, Close Window ⌘⇧W (doesn't quit; terminals keep running).
 - Rules: every "pick one, then act" overlay is fully keyboard-driven (↑↓, ↩, esc / ⌘W); ⌘W closes the topmost
   layer before anything that ends a process; shortcuts only act where they make sense. Terminals keep `ctrl-p`,
@@ -101,7 +109,7 @@ gtree's screens: layout, what each part shows, interactions, shortcuts and state
 
 ### Language and color
 
-- English / 日本語 / 中文 for all UI text (`GTREE_LANG=en|ja|zh` for one run). Graph, Diff, AI and worktree stay
+- English / 日本語 / 中文 for all UI text, switched instantly. Graph, Diff, AI and worktree stay
   untranslated; git output and logs aren't translated. Text sent to agents is Chinese under the Chinese UI, English
   otherwise.
 - **Color has four meanings** (`views/tokens.rs`): red = needs you / blocking; amber = risky; teal = AI working;
@@ -119,10 +127,15 @@ categories; the last category is remembered.
 - **General**: Language · Notifications (Allow notifications / On + Send a test / Open System Settings) · "gtree"
   command (Install / Uninstall) · Confirm before closing an AI session · Continue interrupted work after restart ·
   Welcome tour (Replay).
-- **Agents**: Claude Code and Codex connection — Connected / Not connected / Needs repair with **Connect Claude Code**
-  / **Repair** / **Disconnect**; **Advanced** shows what's wrong, what's changed, install location, per-hook switches
-  and MCP status. *Launch arguments* per agent (e.g. `--model opus`; not for delegated agents). *Don't ask me when
-  delegating*: remembered source → target pairs with **Revoke**.
+- **Agents**: one *Connect* row each for Claude Code, Codex and Antigravity.
+  - Claude Code: Connected / Not connected / Needs repair with **Connect Claude Code** / **Repair** / **Disconnect**;
+    **Advanced** shows what's wrong, what's changed, install location, per-hook switches and MCP status.
+  - Codex / Antigravity: when installed, Connected / Not connected / Needs reconnecting with **Connect Codex**
+    (**Connect Antigravity**) / **Reconnect** / **Disconnect**; when not installed, "Not installed on this machine" +
+    **Docs** / **Install**. Only connected agents appear in the new-session menus.
+  - *Launch arguments* per agent (e.g. Claude Code `--model opus`, Codex `--model gpt-5-codex`, Antigravity
+    `--mode auto`; not for delegated agents).
+  - *Don't ask me when delegating*: remembered source → target pairs with **Revoke**.
 - **Remote control** ([mobile.md](mobile.md)): pairing requests (verification code, **Deny** / **Allow**); switches for
   **Local network**, **Tailscale**, **Relay server** (any combination); QR code (App / Web page), **New connection
   code**; *Allowed phones* with **Stop push** / **Remove** and "Can start new tasks from this phone".
@@ -132,7 +145,8 @@ categories; the last category is remembered.
 - **Privacy & data**: Anonymous usage statistics · Where your data lives (`~/.gtree`) · *Danger zone*:
   **Remove gtree…** expands an inline list of what will be removed + "Keep collaboration records and timeline
   checkpoints" (off by default) + **Remove and quit**.
-- **About**: version; **Update and restart** when an update exists.
+- **About**: version; release builds add an update row: **Update and restart** when an update exists, otherwise
+  **Check for updates** (**Move and restart** when macOS runs a translocated copy).
 
 ## Onboarding
 
@@ -156,8 +170,7 @@ Code*.
   (or **Get started** if connected). Hidden buttons leave their slot empty.
 - → / ↩ next, ← back, Esc / ⌘W close; clicking outside does not close. Damped animations; *Reduce motion* uses
   fades and still frames. Falls back to a solid backdrop when the snapshot is unusable.
-- Existing users never get it automatically (replay from Settings); not shown with `--snapshot` /
-  `GTREE_NO_ONBOARDING=1`. Sidebar cards wait until it's closed.
+- Existing users never get it automatically (replay from Settings). Sidebar cards wait until it's closed.
 
 ## Welcome page and cloning
 
@@ -175,14 +188,14 @@ A line with no open session shows this (`views/start_page.rs`): what state the l
   ┌──────────────────────────────────────────────────────────────────────┐
   │ ⑂ This branch has been merged    [Delete worktree] [Start a new branch] │
   │ △ 2 files are also being changed elsewhere                [See which] │
-  │ ✎ 3 files not committed                                [View changes] │
+  │ ✎ 3 files not committed · +24 −3                       [View changes] │
   │ ⇣ 4 new commits on the remote                                 [Pull] │
   │ ⇡ 2 commits not pushed                                        [Push] │
   │ ⑂ MR !4198 · Not merged                                    [Open MR] │
   │ ⑂ No MR yet                                              [Create MR] │
   │ ⇣ 12 commits behind main                          [Rebase onto main] │
   └──────────────────────────────────────────────────────────────────────┘
-   [New Claude Code session] [New Codex session] [Open terminal] [Open a file]
+   [New Claude Code session ▾] [Open terminal] [Open a file]
    New session ⌘T · History ⌘Y · Show / hide files ⌥⌘B · Changes ⌃⇧G
 ```
 
@@ -192,12 +205,17 @@ A line with no open session shows this (`views/start_page.rs`): what state the l
   "Checking this worktree…" (never a premature "up to date"). Neither shows for the main worktree.
 - Diverged after a rebase: one amber line "Rebased: differs from the remote copy of this branch" + **Push (overwrite
   remote)** (`--force-with-lease`, confirmed). **Rebase onto main** is disabled with uncommitted changes.
-- Nothing pending: "Up to date — nothing to do here". **View changes** opens the line's diff in the main area;
-  **Open a file** opens ⌘P. *New Codex session* appears only when Codex is installed.
+- Nothing pending: "Up to date — nothing to do here".
+- **See which** expands the overlapping-file list in place: only files where at least one side is uncommitted, both
+  uncommitted (red) before one committed (amber); AI temporary worktrees are ignored. Each row has **Compare**.
+  **View changes** opens the line's diff in the main area; **Open a file** switches the right panel to Files and opens ⌘P.
+- **New … session** is a split button: the left half starts the agent you used last; ▾ lists Claude Code plus Codex /
+  Antigravity if connected in Settings, then **Manage agents…** (Settings › Agents). A plain folder shows only "Not a Git
+  repository…" + **Create Git repository**.
 
 ## Worktree home: AI terminals
 
-Embedded terminals (`crates/gpui-term`) run the real `claude`, Codex, etc. — their own UI, unchanged.
+Embedded terminals (`crates/gpui-term`) run the real `claude`, `codex` and `agy` — their own UI, unchanged.
 
 ```
 ┌ (🤖 fix login ×)  ⟳ write tests  ＋                   [🕘 History] [↺ Restart] ┐
@@ -208,12 +226,15 @@ Embedded terminals (`crates/gpui-term`) run the real `claude`, Codex, etc. — t
 
 - **Never auto-started**: ⌘T or a start-page button starts a session. The shell runs with `-lic` (your normal PATH);
   when the agent exits you stay in the shell.
-- **Tabs** in the title bar: status icon + topic from the terminal title (or latest prompt for agents that don't set
-  one). ＋ / ⌘T opens a picker: New Claude Code session / New Codex session / Open terminal. **Restart** starts a new
+- **Tabs** in the title bar: status icon + topic from the terminal title (Codex and Antigravity don't set one: latest
+  prompt, else the resumed session's title). ＋ / ⌘T opens a picker: New Claude Code session, New Codex / Antigravity
+  session if connected, Open terminal, Manage agents…; first item highlighted. **Restart** starts a new
   session in the tab; when the shell exits: "Terminal exited" + **Reopen**.
 - Each worktree has its own terminals; others keep running in the background. Colors follow gtree's theme.
 - **⌘-hover / ⌘-click** opens URLs, OSC 8 links and existing `path:line` references (hard-wrapped URLs are joined).
   Image paths and Claude Code's "[Image #N]" show a preview on ⌘-hover and a large view on ⌘-click.
+- **⌘F** finds in the terminal (including scrollback; full-screen apps only expose the current screen); ↩ / ⇧↩
+  previous / next.
 - macOS editing keys: ⌘←/→, ⌘⌫, ⌥←/→. Files dropped from Finder type escaped paths; dragging from the file tree into
   the middle of a terminal pane inserts the path at the cursor ("Insert path").
 - **Phone size**: when a phone takes over the size ([mobile.md](mobile.md)), the terminal draws centered at the phone's
@@ -256,6 +277,7 @@ A quick-pick at the top of the AI area (640 wide, ≤10 rows); dims only the AI 
 
 ```
 ┌ 🔍 Search conversations…                               [⑂ This worktree] ┐
+│ All 42   Claude Code 30   Codex 9   Antigravity 3                        │
 ├──────────────────────────────────────────────────────────────────────────┤
 │ Today                                                                    │
 │ Leftover background processes after quit       Open elsewhere  just now │
@@ -268,39 +290,15 @@ A quick-pick at the top of the AI area (640 wide, ≤10 rows); dims only the AI 
 ```
 
 - Rows: title + branch (if different), **Open** / **Open elsewhere** / **Background** / **Running in background**, age;
-  sections Today / Yesterday / Previous 7 days / Older. **This worktree** (⌘E) filters.
+  sections Today / Yesterday / Previous 7 days / Older. **This worktree** (⌘E) filters; agent chips *All / Claude
+  Code / Codex / Antigravity* (with session counts) filter by agent.
 - **↩ continue** (switches to the tab if already open), **⌘↩ view only**; click = ↩. Searching (prompts + replies,
   all words must match) shows one row per session with a snippet.
 - **View only** replays the conversation read-only in Claude Code's style (`❯`, `⏺`, `⎿`, diffs); from search it has a
   find bar ("hono · 2 / 13 · ↑ ↓").
 - **Continue this session** opens a new tab in the session's start directory running `claude <args> --resume <id>`
-  (Codex: `codex resume <id>`). Shows **Read-only** instead when the session is open outside gtree, still running
-  headless, or its directory is gone.
-
-## Workbench list
-
-No longer a navigation item (its parts moved to the sidebar and start pages), but the list remains: who's waiting,
-what collides, what's uncommitted.
-
-```
-┌ 10 worktrees   1 awaiting your reply   △ 4 editing the same files   • 4 uncommitted ┐
-│ Needs you 1                                                                         │
-│ feat/discover-web-vitals                                      Awaiting your reply   │
-│ feat-feed                                       1 file also edited elsewhere        │
-│ Others 9                                                                            │
-│▍my-website · main worktree      1 file also edited elsewhere   1 uncommitted  ↓32   │
-│ No branch  b388d78                                                                  │
-│ ▸ 4 more (no changes or merged)                                                     │
-└─────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-- Two lines per worktree: branch + one status word (Merge conflict / Needs approval / Stopped, AI working, Awaiting
-  your reply); worktree name + facts. Hover shows Create merge request / Open in editor / Open AI terminal.
-- **Git context menu** (this worktree): Push… (Push / Force Push with lease) · Pull · Pull --rebase · Commit (stage
-  all) · Amend Last Commit… · Rebase Current Branch… · Switch Branch… · New Branch… · New Worktree… · Discard
-  Uncommitted Changes… · Remove Worktree…. Results are toasts (errors persist; click copies output).
-- **Overlap warnings**: only files where at least one side is uncommitted; sorted both-uncommitted (red) >
-  one-committed (amber); AI temporary worktrees ignored. **Compare** opens the diff at that file.
+  (Codex: `codex resume <id>`; Antigravity: `agy --conversation <id>`). Shows **Read-only** instead when the session
+  is open outside gtree, still running headless, or its directory is gone.
 
 ## Right panel
 

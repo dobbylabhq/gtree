@@ -43,7 +43,9 @@ GPUI_TERM_KEYS="e c h o space h i enter" cargo run -p gpui-term --example demo  
 - Wide CJK characters, emoji, combining characters; cursor shapes (block / bar / underline, hollow when unfocused)
 - Keyboard in traditional xterm encoding (arrows, function keys, Ctrl combos, application cursor mode, Shift+Enter)
 - Input methods (preedit text shown at the cursor, candidate window follows the cursor)
-- Copy (Cmd+C), paste (Cmd+V, with bracketed paste), OSC 52 clipboard
+- Copy (Cmd+C), paste (Cmd+V, with bracketed paste), OSC 52 clipboard; drag files in to type their paths
+- Cmd+click links: OSC 8 hyperlinks and URLs in the text (also across hard-wrapped lines); extra patterns with
+  `set_link_patterns`, and `TerminalView::set_link_handler` / `set_link_filter` to open or reject them yourself
 - Mouse selection: drag, double-click for a word, triple-click for a line (hold Shift when the program wants the mouse)
 - Mouse reporting (SGR / X10): clicks, drags, motion, wheel — full-screen programs like Claude Code, vim and htop page
   through their own alternate screen and need it, or the wheel does nothing
@@ -54,12 +56,12 @@ GPUI_TERM_KEYS="e c h o space h i enter" cargo run -p gpui-term --example demo  
 - Display-only mode: `Terminal::display` + `feed(bytes)`, no program — for viewing logs or replaying recordings
 - Rows/columns follow the layout; answers terminal queries (colors, size, cursor position) — TUIs pick light/dark themes
   from the background color
-- Events: title changed, bell, process exited
+- Focus reporting; events: title changed, bell, process exited
 
 ## Not included
 
 Tabs, splits, a search box UI (the search capability is there; the input and "match n of m" are up to the app),
-hyperlinks, config files, the kitty keyboard protocol, image protocols. Build them outside, or add them later as needed.
+config files, the kitty keyboard protocol, image protocols. Build them outside, or add them later as needed.
 
 ## Embedding notes
 
@@ -81,5 +83,8 @@ hyperlinks, config files, the kitty keyboard protocol, image protocols. Build th
 | `keys.rs` | Keys → bytes (pure, tested) |
 | `mouse.rs` | Mouse events → bytes (pure, tested) |
 | `theme.rs` | Colors and color parsing (pure, tested) |
+| `prompt.rs` | Reads what the user typed into Claude Code's prompt box (ignores the dimmed suggestion) |
+| `frozen.rs` | Compresses old scrollback of hidden terminals to save memory; restored losslessly |
+| `ansi.rs`, `timeline.rs`, `size_owner.rs` | Mirroring a terminal to another emulator: screen snapshots / diffs as ANSI, an append-only log of lines that scrolled off, and who owns the PTY size |
 
 License: MIT OR Apache-2.0

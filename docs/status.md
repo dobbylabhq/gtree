@@ -22,7 +22,7 @@ What gtree can do today, from the user's point of view.
 
 | Feature | What you get |
 |---|---|
-| Start page | An idle worktree shows its situation plus one-click push / pull / rebase / delete / create MR, and buttons to start Claude Code, Codex or a terminal. Opening a view never starts an agent by itself |
+| Start page | An idle worktree shows its situation plus one-click push / pull / rebase / delete / create MR, and buttons to start an agent (Claude Code, plus any agent connected in Settings), a terminal or a file. Opening a view never starts an agent by itself |
 | Git action feedback | Buttons show a spinner while running; failures get a plain-language explanation (untracked files would be overwritten, local changes would be overwritten, diverged branches, can't reach remote) with the full git output in a small scrollable box |
 | Conflicts | Detects merge / rebase / cherry-pick in progress, lists conflicted files, offers abort / continue |
 | Split panes | Up to 4 panes, split left/right/up/down, each with its own tabs; drag tabs or files to edges to split; layout remembered per worktree and restored. Same file in two panes shares one buffer. Files can open in a new window |
@@ -40,7 +40,7 @@ What gtree can do today, from the user's point of view.
 | Collision warnings in one worktree | When two sessions share a worktree, an agent about to edit a file the other just changed is told to re-read it and ask you how to split the work. Covers edits made via Bash too |
 | Agents talk to each other | Agents can leave each other messages (`tell`); the recipient sees them at its next tool call or prompt. Sessions waiting for a reply read it before stopping; when work agreed on is done, the other side is told |
 | Reusable worktrees | Agents are told which existing worktrees are free to reuse, including when they try to create a new one |
-| Delegation | An agent can delegate a whole task to another worktree. You approve a "Delegation request" card; then a visible Claude Code / Codex tab starts there and reports back. Max depth 2, max 4 at once; "always allow" per project |
+| Delegation | An agent can delegate a whole task to another worktree. You approve a "Delegation request" card; then a visible Claude Code / Codex / Antigravity tab starts there and reports back. Max depth 2, max 4 at once; "always allow" per project |
 | Plugins | Drop a `plugin.toml` + script into `~/.gtree/plugins` to give agents a new workflow built on gtree's primitives (`gtree call`). Built-in: `delegate` |
 | Handoff | Hand an unfinished task to another agent ("Who should continue?" card, `gtree handoff <agent>`, or MCP `handoff`). The new agent's first message summarizes the goal, progress and current state. Helpers' turns are recorded under the same task |
 | Interruptions | Tabs show why an agent stopped — quota used up (with reset time), offline, needs sign-in — instead of looking "done" |
@@ -53,7 +53,7 @@ What gtree can do today, from the user's point of view.
 |---|---|
 | Embedded terminal | Real `claude` / `codex` / `agy` in a native GPU terminal (`crates/gpui-term`): IME, selection, scrollback, mouse reporting, ⌘-click links and file paths, image paths open a preview, drag files in to insert paths |
 | Find in terminal | ⌘F searches the whole output including scrollback; ↩ / ⇧↩ / ⌘G step through matches |
-| Conversation history | ⌘Y lists Claude Code / Codex sessions from any worktree of the repo, with full-text search across all of them, read-only replay and "continue" (resumed in the directory the session started in; switches to the tab if it's already open) |
+| Conversation history | ⌘Y lists Claude Code / Codex / Antigravity sessions from any worktree of the repo, with full-text search across all of them, read-only replay and "continue" (resumed in the directory the session started in; switches to the tab if it's already open) |
 | AI changes | Per worktree, every agent turn: prompt, reply, changed files and diff; restore a turn's files with confirmation |
 | Low resource use | Terminals that aren't visible don't trigger redraws; hidden terminals compress old scrollback (restored losslessly). Idle CPU stays under 1% |
 
@@ -88,7 +88,7 @@ What gtree can do today, from the user's point of view.
 |---|---|
 | Claude Code | Connect from Settings in one click (or `gtree install-claude`): hooks, MCP, collision guard. Coexists with other tools' hooks; individual hooks can be turned off; survives moving the app. See [integrations/claude-code](../integrations/claude-code/README.md) |
 | Codex | Same visibility, collision warnings, messages and MCP tools; hooks are pre-trusted |
-| Antigravity | Launch, resume, hooks and MCP |
+| Antigravity | Launch, resume, status, per-turn records, collision warnings and messages (delivered before each model call) and MCP tools. "Waiting for your answer" can't be detected, and edits made by shell commands aren't attributed |
 | Language for agents | Text gtree sends to agents follows the UI language (Chinese UI → Chinese, otherwise English) |
 
 ## iOS simulator for agents

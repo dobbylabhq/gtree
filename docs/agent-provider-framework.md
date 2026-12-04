@@ -49,7 +49,7 @@ Optional methods (with defaults):
 | Method | Purpose |
 |---|---|
 | `short_name()`, `icon()`, `brand_color()` | Presentation |
-| `always_visible()` | Show in menus even if not found on `PATH` (Claude Code) |
+| `always_visible()` | Always listed on the start page, the `+` menu and the ⌘T picker (Claude Code). Other agents appear there once connected in Settings |
 | `before_spawn(cwd)` | Preparation hook (Codex pre-trusts the project directory) |
 | `delegated_command(prompt, depth)` | Launch for delegation; exports `GTREE_DELEGATE_DEPTH`, no user launch arguments |
 | `parse_title_topic(title)` | The topic part of the title |
