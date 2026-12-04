@@ -19,5 +19,21 @@ NSH="${NSH_BIN}" "${ROOT}/scripts/mobile-native-setup.sh" || echo "  (没找到 
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
 export CARGO_DEV_CRANELIFT="${CARGO_DEV_CRANELIFT:-0}"
 
+# nsh 打的模拟器包不带任何 entitlement(ad hoc 签名),钥匙串一写就失败(App 会退回 Storage,看不出钥匙串那条路通不通)。
+# 照 Xcode 的做法把 application-identifier / keychain-access-groups 链进可执行文件的 __TEXT,__entitlements 段(模拟器认这里;
+# 直接 codesign --entitlements 签进去的话模拟器拒绝启动)。真机包由描述文件给,不需要这个
+mkdir -p "${APP}/target"
+# 固定路径:RUSTFLAGS 不变,不会每次全量重编
+ENT="${APP}/target/sim.entitlements"
+cat >"${ENT}" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>application-identifier</key><string>5379S95LF7.com.dobbylab.gtree</string>
+<key>keychain-access-groups</key><array><string>5379S95LF7.com.dobbylab.gtree</string></array>
+</dict></plist>
+PLIST
+export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS:--C link-arg=-Wl,-sectcreate,__TEXT,__entitlements,${ENT}}"
+
 (cd "${APP}" && "${NSH_BIN}" package --target ios-simulator -o "${OUT}" .)
 ls -d "${OUT}"/*.app

@@ -16,10 +16,19 @@ function keychain(): KV | undefined {
   } catch {
     return undefined;
   }
+  // 出错照样抛给 secure.ts(它决定退回 Storage),这里只记一行:钥匙串用不了时要看得出为什么(比如没签 application-identifier)
+  const logged = <T,>(what: string, f: () => T): T => {
+    try {
+      return f();
+    } catch (e) {
+      console.warn(`[secrets] keychain ${what} failed: ${String(e)}`);
+      throw e;
+    }
+  };
   return {
-    get: async (k) => Keychain.get(k) ?? null,
-    set: async (k, v) => Keychain.set(k, v),
-    remove: async (k) => Keychain.remove(k),
+    get: async (k) => logged("get", () => Keychain.get(k) ?? null),
+    set: async (k, v) => logged("set", () => Keychain.set(k, v)),
+    remove: async (k) => logged("remove", () => Keychain.remove(k)),
   };
 }
 
