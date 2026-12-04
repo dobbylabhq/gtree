@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in gtree does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Security problems go to SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a repository with two worktrees
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: gtree version
+      description: Settings → About (or the commit hash if you built from source)
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent involved
+      options:
+        - None
+        - Claude Code
+        - Codex
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or logs
+      description: Remove anything private (paths, code, tokens) before pasting.

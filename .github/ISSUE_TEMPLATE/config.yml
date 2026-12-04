@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/dobbylabhq/gtree/security/advisories/new
+    about: Please report security issues privately, not as a public issue.
+  - name: Commercial license
+    url: mailto:support@dobbylab.com
+    about: Questions about using gtree outside the AGPL.
