@@ -548,7 +548,7 @@ fn remote(fg: Hsla, muted: Hsla, cx: &App) -> Vec<Block> {
                         h_flex()
                             .gap_2()
                             .child(div().min_w_0().truncate().text_sm().text_color(fg).child(d.name.clone()))
-                            .when(d.push.is_some(), |r| r.child(div().flex_none().px_1p5().rounded_sm().border_1().border_color(border).text_xs().text_color(muted).child(s.remote_device_push_on))),
+                            .when(d.push_on(), |r| r.child(div().flex_none().px_1p5().rounded_sm().border_1().border_color(border).text_xs().text_color(muted).child(s.remote_device_push_on))),
                     )
                     .child(div().truncate().text_xs().text_color(muted).child(meta))
                     .child({
@@ -575,7 +575,7 @@ fn remote(fg: Hsla, muted: Hsla, cx: &App) -> Vec<Block> {
                 h_flex()
                     .flex_none()
                     .gap_1()
-                    .when(d.push.is_some(), |row| {
+                    .when(d.push_on(), |row| {
                         let pid = d.id.clone();
                         row.child(Button::new(SharedString::from(format!("settings-device-push-stop-{pid}"))).small().ghost().label(s.remote_device_push_stop).on_click(move |_, _, cx| remote::stop_push(&pid, cx)))
                     })

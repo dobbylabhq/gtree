@@ -1630,11 +1630,16 @@ async fn race_req(timer: impl std::future::Future<Output = ()>, rx: &async_chann
 
 // ───────────────────────── 推送 ─────────────────────────
 
-/// 新进入「在等你」的几件事:推给开了推送、又没开着在看的手机。发送是阻塞的网络请求,放在自己的线程里。
+/// 新进入「在等你」的几件事:推给开了推送、又没开着在看的手机。网页走 Web Push(电脑直接发),iOS App 走推送转发服务
+/// (内容用手机给的推送密钥加密、电脑身份签名,见 `gtree_remote::apns`)。发送是阻塞的网络请求,放在自己的线程里;
+/// 一台手机失败(超时、转发服务出错)只记一行日志,不影响别的手机。
 fn send_pushes(items: Vec<gtree_remote::notify::Item>, cx: &App) {
+    use gtree_remote::apns::{self, ApnsError};
+    use gtree_remote::notify::Via;
     use gtree_remote::push::{self, PushError};
     let Some(st) = cx.try_global::<RemoteState>() else { return };
-    let (Some(server), Some(vapid)) = (st.server.as_ref(), st.vapid.clone()) else { return };
+    let Some(server) = st.server.as_ref() else { return };
+    let (vapid, host_key) = (st.vapid.clone(), st.host_key.clone());
     let targets = gtree_remote::notify::targets(&st.devices.list(), &server.foreground(), gtree_remote::devices::now());
     if targets.is_empty() {
         return;
@@ -1645,18 +1650,44 @@ fn send_pushes(items: Vec<gtree_remote::notify::Item>, cx: &App) {
     let msgs: Vec<(Vec<u8>, String)> = items.iter().map(|it| gtree_remote::notify::payload(it, &texts)).collect();
     let devices = st.devices.clone();
     let spawned = std::thread::Builder::new().name("gtree-push".into()).spawn(move || {
-        for (id, sub) in &targets {
-            for (payload, topic) in &msgs {
-                let opt = push::Options { topic: Some(topic.clone()), ..Default::default() };
-                match push::send(&vapid, sub, payload, &opt) {
-                    Ok(()) => tracing::info!("remote: push sent to device {}…", &id[..6.min(id.len())]),
-                    Err(PushError::Gone) => {
-                        // 手机上关了通知 / 清了网站数据:这条订阅作废
-                        tracing::info!("remote: push subscription gone for device {}…", &id[..6.min(id.len())]);
-                        devices.drop_push(id, &sub.endpoint);
-                        break;
+        for t in &targets {
+            let id = &t.id[..6.min(t.id.len())];
+            match &t.via {
+                Via::Web(sub) => {
+                    let Some(vapid) = vapid.as_ref() else { continue };
+                    for (payload, topic) in &msgs {
+                        let opt = push::Options { topic: Some(topic.clone()), ..Default::default() };
+                        match push::send(vapid, sub, payload, &opt) {
+                            Ok(()) => tracing::info!("remote: push sent to device {id}…"),
+                            Err(PushError::Gone) => {
+                                // 手机上关了通知 / 清了网站数据:这条订阅作废
+                                tracing::info!("remote: push subscription gone for device {id}…");
+                                devices.drop_push(&t.id, &sub.endpoint);
+                                break;
+                            }
+                            Err(e) => tracing::warn!("remote: push to device {id}… failed: {e}"),
+                        }
                     }
-                    Err(e) => tracing::warn!("remote: push to device {}… failed: {e}", &id[..6.min(id.len())]),
+                }
+                Via::App(reg) => {
+                    let Some(host_key) = host_key.as_ref() else { continue };
+                    for (payload, topic) in &msgs {
+                        match apns::send(host_key, reg, payload, topic) {
+                            Ok(()) => tracing::info!("remote: app push sent to device {id}…"),
+                            Err(ApnsError::Gone) => {
+                                // 票过期 / 设备令牌作废(App 删了、关了通知):删掉这张票,手机下次连上会重新注册
+                                tracing::info!("remote: app push ticket gone for device {id}…");
+                                devices.drop_apns(&t.id, &reg.ticket);
+                                break;
+                            }
+                            // 连不上转发服务:这台手机剩下的也别再一条条等超时了
+                            Err(e @ ApnsError::Io(_)) => {
+                                tracing::warn!("remote: app push to device {id}… failed: {e}");
+                                break;
+                            }
+                            Err(e) => tracing::warn!("remote: app push to device {id}… failed: {e}"),
+                        }
+                    }
                 }
             }
         }
@@ -1675,7 +1706,9 @@ pub(crate) fn set_device_task(id: &str, on: bool, cx: &mut App) {
 
 pub(crate) fn stop_push(id: &str, cx: &mut App) {
     init(cx);
-    cx.global::<RemoteState>().devices.set_push(id, None);
+    let devices = &cx.global::<RemoteState>().devices;
+    devices.set_push(id, None);
+    devices.set_apns(id, None);
     cx.refresh_windows();
 }
 
