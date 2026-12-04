@@ -540,6 +540,14 @@ function previewScreen(shot: string) {
       bringToFront("long");
       return;
     }
+    case "stale":
+      // 打开时先画的缓存(mobile.md 1c):3 小时前的样子、还在接电脑,回答按钮灰着
+      setComputerName(t().settings.demoComputer);
+      setScreen("remote");
+      setConnState("connecting");
+      applyRemote(allAgents().map((a) => ({ ...a, tab: a.id })));
+      setCachedAt(Date.now() - 3 * 3600_000);
+      return;
     case "chat":
       // 对话页(演示数据)
       nav.push({ name: "chat", id: allAgents()[0].id });
