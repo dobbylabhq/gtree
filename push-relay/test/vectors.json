@@ -1,0 +1,26 @@
+{
+  "description": "推送转发服务的固定向量(push-relay/tools/make-vectors.ts 生成;push-relay 的测试和 gtree-remote 的 apns.rs 测试都逐项核对)",
+  "host_seed_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+  "host_pub_b64": "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI",
+  "ticket_keys": "7:gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+  "ticket_kid": "7",
+  "ticket_nonce_hex": "303132333435363738393a3b",
+  "ticket_body": {
+    "token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "env": "development",
+    "host": "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI",
+    "lang": "zh",
+    "iat": 1764830000,
+    "exp": 1767422000,
+    "tid": "AQIDBAUGBwg"
+  },
+  "ticket": "AQcwMTIzNDU2Nzg5Ojtu2G1ooa3ptkoAUx-oNsSINgmNmOgXB-27ATb8Eq7r6BwG5DmLW96wsVh2jBEh7KyaVXCtTSF0qVbnQ1QlT3Skuf-B19o40mw6yyM4reAF4UId6efKJmshdMklxh5tCW9pbXuGJvznJ-ngYXQ8fEBZ6umfkU8frdlOMzhNW5xETWcytOR42eDjCVIGNVdCl5Zj-IpFQKwyiYcju3g5C-MBjpqidylcZX9coDh8RF33tPazACZmmyRPmK5jSGhWjO5izKuEcXqcO5CWOd6BadpgQQ",
+  "push_key_b64": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+  "e_nonce_hex": "606162636465666768696a6b",
+  "plain": "{\"title\":\"feat-x 在等你授权\",\"body\":\"点开看详情\",\"card\":\"s1\",\"tab\":\"t-1\",\"tag\":\"AAAA\"}",
+  "e": "YGFiY2RlZmdoaWpruIayrgxxcUONC8y3uwzhD6Sr_EzKj0Mb0nJk46pjRwRsX8I-0lAmD1kRLZy_0K29Q2AFiAcS__H9llN5GqbmLjZUAHuoSRXkI-QfXJyKinr8UhAeAEBnsmY9Czed_inwkeHWKH4YsFG17e2i-O_cIg",
+  "ts": 1764830100,
+  "collapse": "Xy-_09",
+  "body": "{\"v\":1,\"ticket\":\"AQcwMTIzNDU2Nzg5Ojtu2G1ooa3ptkoAUx-oNsSINgmNmOgXB-27ATb8Eq7r6BwG5DmLW96wsVh2jBEh7KyaVXCtTSF0qVbnQ1QlT3Skuf-B19o40mw6yyM4reAF4UId6efKJmshdMklxh5tCW9pbXuGJvznJ-ngYXQ8fEBZ6umfkU8frdlOMzhNW5xETWcytOR42eDjCVIGNVdCl5Zj-IpFQKwyiYcju3g5C-MBjpqidylcZX9coDh8RF33tPazACZmmyRPmK5jSGhWjO5izKuEcXqcO5CWOd6BadpgQQ\",\"ts\":1764830100,\"collapse\":\"Xy-_09\",\"e\":\"YGFiY2RlZmdoaWpruIayrgxxcUONC8y3uwzhD6Sr_EzKj0Mb0nJk46pjRwRsX8I-0lAmD1kRLZy_0K29Q2AFiAcS__H9llN5GqbmLjZUAHuoSRXkI-QfXJyKinr8UhAeAEBnsmY9Czed_inwkeHWKH4YsFG17e2i-O_cIg\"}",
+  "sig_b64": "9LSk5za-Dyao3b-SylvoDckIwblOf8ed6G05M8F7T1cpay8RZSiJZydlWlT69X-3u89XiuEsKHI1LSMrfaieCg"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "gtree-push-relay",
+  "private": true,
+  "version": "0.1.0",
+  "description": "gtree iOS App 的推送转发服务(Cloudflare Worker,无状态)",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "vectors": "node tools/make-vectors.ts > test/vectors.json"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}

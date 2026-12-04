@@ -1,0 +1,44 @@
+# gtree 推送转发服务(Cloudflare Worker)。说明和自建步骤见 README.md。
+# 这是模板:不含任何真实账号 id、域名或密钥。密钥一律用 `wrangler secret put` 放进 secret,别写在这里。
+name = "gtree-push"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+# 自定义域名(要和域名在同一个 Cloudflare 账号里)。自建时改成你自己的,比如 push.example.com:
+# routes = [{ pattern = "push.example.com", custom_domain = true }]
+# 不想用 *.workers.dev 子域名(国内常被拦)时关掉它:
+# workers_dev = false
+
+# 推送服务不留请求日志:不开 Workers Logs / observability。代码里也不打印令牌、票、密文、IP
+[observability]
+enabled = false
+
+[vars]
+# Apple 开发者团队 id(10 位)
+APNS_TEAM_ID = ""
+# App 的 bundle id(= apns-topic)。只能给这个 App 推:你的 .p8 必须属于签这个 App 的团队
+APNS_TOPIC = ""
+# 新票用 TICKET_KEYS 里的哪个 kid(轮换时先把新钥匙加进 TICKET_KEYS,再改这里)
+TICKET_KID = "1"
+
+# secret(wrangler secret put <名字>):
+#   TICKET_KEYS          "1:<base64url 32 字节>"(轮换时 "1:<旧>,2:<新>")
+#   APNS_KEY_ID          .p8 的钥匙 id
+#   APNS_KEY_P8          .p8 文件全文(-----BEGIN PRIVATE KEY----- …)
+#   APNS_SANDBOX_KEY_ID / APNS_SANDBOX_KEY_P8   可选:development 环境单独一把;不配就用上面那把
+
+# 可选:Workers 的 Rate Limiting 绑定,在内存计数之外再叠一层「每分钟」的突发限制。
+# 免费计划能不能用、配置写法以 Cloudflare 当前文档为准;不配也能跑。
+# [[ratelimits]]
+# name = "RL_PUSH"
+# namespace_id = "1001"
+#   [ratelimits.simple]
+#   limit = 20
+#   period = 60
+#
+# [[ratelimits]]
+# name = "RL_REGISTER"
+# namespace_id = "1002"
+#   [ratelimits.simple]
+#   limit = 5
+#   period = 60
