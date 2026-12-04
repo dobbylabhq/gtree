@@ -10,7 +10,6 @@
     "network": { "hosts": ["*"] },
     "clipboard": true,
     "picker": true,
-    "speech": true,
     "openUrl": true,
     "webview": { "hosts": ["*"] },
     "host": ["launch.*", "push.*"]
