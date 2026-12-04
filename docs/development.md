@@ -76,10 +76,16 @@ defaults read ~/Applications/gtree.app/Contents/Info.plist CFBundleVersion
 
 ## 导出源码公开版
 
-`scripts/export-oss.sh [目标目录]`(默认 `../gtree-oss`):把**已提交**的内容里能公开的部分拷过去、换上 `oss/` 里的
-README / LICENSE(AGPL-3.0,闭源使用另售商业授权)/ NOTICE / COMMERCIAL,bundle id 换成 `com.dobbylab.gtree`,
-跑一遍敏感词 + gitleaks 检查,通过才在目标仓库用你的 git 身份提交(不推送、不带私有历史;公开仓库是 `dobbylabhq/gtree`)。不公开的目录名单写在脚本开头;
-新加了不该公开的目录 / 文件,记得补进 `EXCLUDE`,新的敏感词补进 `BAD`。
+公开仓库 `dobbylabhq/gtree`(AGPL-3.0)是私有仓库的过滤版,**一个私有提交对应一个公开提交**,作者和时间照原样、提交说明用英文。
+用 `scripts/export-oss.sh`(本地目录 `../gtree-oss`):
+
+1. `scripts/export-oss.sh pending`:列出还没导出、且动到公开文件的提交(带中文原说明);
+2. 照着写一份英文译文文件(每段 `=== <7 位提交号>` 开头,Conventional Commits;去掉待办编号、不公开的文件名);
+3. `scripts/export-oss.sh sync <译文文件>`:逐个重放,每个提交都过敏感词 + gitleaks,过不了就停;
+4. `git -C ../gtree-oss push`(推送前先问作者)。
+
+不公开的目录名单在脚本开头的 `EXCLUDE`,敏感词在 `BAD`。`oss/` 按仓库根的结构叠上去:README / LICENSE / 社区文件 / `.github`,
+以及英文文档 —— 英文版盖住同名中文原文,中文原文改名成 `*.zh-CN.md` 留着。**改了中文文档的要点,同步改 `oss/` 里的英文版。**
 
 ## 在终端里打开(像 `code`)
 
