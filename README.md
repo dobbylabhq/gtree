@@ -20,7 +20,7 @@ Know when two agents are about to change the same file, before it turns into a m
 
 ## Why gtree
 
-Running several AI coding agents (Claude Code, Codex) across Git worktrees is fast, until two of them
+Running several AI coding agents (Claude Code, Codex, Antigravity) across Git worktrees is fast, until two of them
 edit the same file, one silently overwrites the other, or an agent sits waiting for permission
 while you are looking at something else. gtree is a desktop Git client built around that workflow:
 
@@ -54,6 +54,7 @@ while you are looking at something else. gtree is a desktop Git client built aro
 |---|---|
 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | Supported |
 | [Codex CLI](https://github.com/openai/codex) | Supported |
+| [Antigravity CLI](https://antigravity.google) (`agy`) | Supported |
 
 gtree connects through each agent's hooks and an MCP server (`gtree mcp`), installed from
 **Settings** with one click. It only adds and removes its own entries in the agents' config files.
@@ -73,7 +74,7 @@ Linux and Windows are not supported yet.
 
 ## Building from source
 
-**Requirements:** Rust nightly (GPUI needs it), Xcode Command Line Tools, Git.
+**Requirements:** Rust (we develop on nightly; stable is untested), Xcode Command Line Tools, Git.
 
 ```bash
 rustup default nightly
@@ -127,7 +128,7 @@ Git directly. See [docs/architecture.md](docs/architecture.md).
 | [docs/mobile.md](docs/mobile.md) | Phone remote access |
 | [docs/comparison.md](docs/comparison.md) | How gtree compares with similar tools |
 
-Each doc has a more detailed Chinese version next to it (`*.zh-CN.md`).
+Each doc has a Chinese version next to it (`*.zh-CN.md`).
 
 ## Contributing
 

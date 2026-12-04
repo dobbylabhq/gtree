@@ -11,7 +11,7 @@ How gtree lines up against other tools for running AI coding agents. Competitor 
 | Desktop OS | macOS (Apple Silicon) | macOS, Windows, Linux | macOS, Windows, Linux | macOS, Windows, Linux | macOS (Apple Silicon), Linux, Windows | macOS (servers: Linux, FreeBSD, Windows) |
 | Other clients | Phone web app (iOS app in testing) | iOS, Android | Web, iOS, Android, CLI | Web, iOS, Android, CLI | TUI, iPhone/iPad, Android | iOS |
 | License | AGPL-3.0 | MIT | MIT | Apache-2.0 | Apache-2.0 | Free (per press); source not published |
-| Agents | Claude Code, Codex | Any CLI agent | 10+ named + any ACP agent | 9 named + more via ACP | ~30 listed | Claude Code, Codex, OpenCode, Pi; any terminal agent |
+| Agents | Claude Code, Codex, Antigravity; pluggable provider framework for more | Any CLI agent | 10+ named + any ACP agent | 9 named + more via ACP | ~30 listed | Claude Code, Codex, OpenCode, Pi; any terminal agent |
 | Isolation for parallel agents | Git worktrees | Worktrees, SSH hosts, cloud VMs | Worktrees, linked machines | Worktrees | Panes/sessions (worktrees not found) | Panes (worktrees not found) |
 | **Warns agents *before* two of them edit the same file** | ✅ across worktrees and within one; agents work out who goes first | Not found | Not found | Not found | Not found | Not found |
 | Agent-to-agent delegation | ✅ | ✅ orchestration | ✅ `delegate_task` | ✅ | ✅ agents prompt each other | ✅ agents start / message others |
@@ -26,12 +26,12 @@ How gtree lines up against other tools for running AI coding agents. Competitor 
 ## Where gtree is different
 
 - **Collisions before they happen.** gtree tracks which files every agent in every worktree is changing, including two agents sharing one worktree. When two of them touch the same file, both agents are told who the other is and what it is doing, and they work out who goes first. You do not find out at merge time.
-- **Delegation needs your approval.** An agent can hand a task to another session (Claude Code or Codex, in another worktree), but nothing starts until you approve the request on the desktop or on your phone.
+- **Delegation needs your approval.** An agent can hand a task to another session (Claude Code, Codex or Antigravity, in another worktree), but nothing starts until you approve the request on the desktop or on your phone.
 - **One session, two views.** The agent runs unchanged in a real terminal on your Mac. On the phone, the same live session reads like a chat, with answer buttons that match the real prompt on screen.
 
 ## Where others are ahead
 
-- **More agents.** Orca runs any CLI agent; T3 Code, Paseo and Herdr list 9 to 30 agents plus ACP. gtree supports two: Claude Code and Codex.
+- **More agents today.** Orca runs any CLI agent; T3 Code, Paseo and Herdr list 9 to 30 agents plus ACP. gtree supports three (Claude Code, Codex, Antigravity) with deep integration, and adds more through its provider framework.
 - **More platforms.** Orca, T3 Code, Paseo and Herdr run on Windows and Linux. gtree is macOS on Apple Silicon only.
 - **Remote machines.** All five can drive agents on other machines (SSH, remote servers; Orca also cloud VMs). gtree runs agents on the local Mac only.
 - **Native phone apps in the stores.** Orca, T3 Code, Paseo and Herdr ship iOS and Android apps; Rex ships iOS. gtree uses a phone web app today, and its iOS app is still in testing.

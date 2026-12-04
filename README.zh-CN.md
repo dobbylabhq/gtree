@@ -20,7 +20,7 @@
 
 ## 为什么做 gtree
 
-在几个 Git worktree 里同时跑 AI 编程 agent(Claude Code、Codex)很快,直到两个 agent 改了同一个文件、
+在几个 Git worktree 里同时跑 AI 编程 agent(Claude Code、Codex、Antigravity)很快,直到两个 agent 改了同一个文件、
 一个悄悄覆盖了另一个,或者某个 agent 卡在等你授权、而你正在看别处。gtree 是围绕这种工作方式做的桌面 Git 客户端:
 
 - **动手之前就知道会撞车。** gtree 记着每条 worktree 里每个 agent 在改哪些文件。两个 agent 碰到同一个文件时,
@@ -48,6 +48,7 @@
 |---|---|
 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | 已支持 |
 | [Codex CLI](https://github.com/openai/codex) | 已支持 |
+| [Antigravity CLI](https://antigravity.google)(`agy`) | 已支持 |
 
 gtree 通过各家的 hook 和一个 MCP 服务(`gtree mcp`)接入,在**设置**里一键安装;只增删 agent 配置文件里自己的条目。
 
@@ -65,7 +66,7 @@ curl -fsSL https://gtree.dobbylab.com/install.sh | bash
 
 ## 从源码构建
 
-**要求:** Rust nightly(GPUI 需要)、Xcode Command Line Tools、Git。
+**要求:** Rust(我们在 nightly 上开发,stable 未验证)、Xcode Command Line Tools、Git。
 
 ```bash
 rustup default nightly
@@ -117,7 +118,7 @@ vendor/          打过补丁的 gpui-base(见 NOTICE.md)
 | [docs/mobile.zh-CN.md](docs/mobile.zh-CN.md) | 手机远程访问 |
 | [docs/comparison.zh-CN.md](docs/comparison.zh-CN.md) | 和同类工具的对比 |
 
-文档默认是英文,同名的 `*.zh-CN.md` 是更详细的中文版。
+文档默认是英文,同名的 `*.zh-CN.md` 是中文版。
 
 ## 参与贡献
 

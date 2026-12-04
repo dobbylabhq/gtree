@@ -26,6 +26,6 @@ Of particular interest:
 
 - Phone remote access (`crates/gtree-remote`, `mobile/`): pairing, end-to-end encryption, the relay.
 - The push relay (`push-relay/`).
-- Hooks and the MCP server installed into Claude Code / Codex: anything that lets untrusted input
+- Hooks and the MCP server installed into Claude Code / Codex / Antigravity: anything that lets untrusted input
   run commands or read files it should not.
 - The self-updater: anything that could make it install a package we did not sign.

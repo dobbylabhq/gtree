@@ -11,7 +11,7 @@ gtree 和其他运行 AI 编程 agent 的工具相比如何。其他产品的信
 | 桌面系统 | macOS(Apple 芯片) | macOS、Windows、Linux | macOS、Windows、Linux | macOS、Windows、Linux | macOS(Apple 芯片)、Linux、Windows | macOS(服务端:Linux、FreeBSD、Windows) |
 | 其他客户端 | 手机网页(iOS App 测试中) | iOS、Android | 网页、iOS、Android、CLI | 网页、iOS、Android、CLI | TUI、iPhone/iPad、Android | iOS |
 | 许可证 | AGPL-3.0 | MIT | MIT | Apache-2.0 | Apache-2.0 | 免费(据报道);未公开源码 |
-| 支持的 agent | Claude Code、Codex | 任何 CLI agent | 10+ 个 + 任何 ACP agent | 9 个 + 更多走 ACP | 约 30 个 | Claude Code、Codex、OpenCode、Pi;任何终端 agent |
+| 支持的 agent | Claude Code、Codex、Antigravity;接入框架可扩展更多 | 任何 CLI agent | 10+ 个 + 任何 ACP agent | 9 个 + 更多走 ACP | 约 30 个 | Claude Code、Codex、OpenCode、Pi;任何终端 agent |
 | 并行隔离 | Git worktree | worktree、SSH 主机、云 VM | worktree、关联的机器 | worktree | 面板 / 会话(未找到 worktree) | 面板(未找到 worktree) |
 | **两个 agent 改同一个文件,动手*之前*就告诉它们** | ✅ 跨 worktree 和同一 worktree 都管;agent 自己商量谁先 | 未找到 | 未找到 | 未找到 | 未找到 | 未找到 |
 | agent 之间委派 | ✅ | ✅ 编排 | ✅ `delegate_task` | ✅ | ✅ agent 互相发话 | ✅ agent 能启动 / 发消息给别的 agent |
@@ -26,12 +26,12 @@ gtree 和其他运行 AI 编程 agent 的工具相比如何。其他产品的信
 ## gtree 的不同之处
 
 - **撞车之前就知道。** gtree 跟踪每个 worktree 里每个 agent 在改哪些文件，两个 agent 共用一个 worktree 也算。两个 agent 碰到同一个文件时，双方都会被告知对方是谁、在做什么，然后自己商量谁先。不用等到合并时才发现。
-- **委派要你点头。** agent 可以把任务交给另一个会话(Claude Code 或 Codex,在另一个 worktree),但要你在电脑或手机上批准后才会开工。
+- **委派要你点头。** agent 可以把任务交给另一个会话(Claude Code、Codex 或 Antigravity,在另一个 worktree),但要你在电脑或手机上批准后才会开工。
 - **一个会话，两种看法。** agent 原样跑在 Mac 上的真终端里。手机上看的是同一个正在跑的会话，排成聊天的样子，回答按钮和终端里的真实提示一一对应。
 
 ## 别人领先的地方
 
-- **支持的 agent 更多。** Orca 能跑任何 CLI agent;T3 Code、Paseo、Herdr 列出 9 到 30 个，另外还支持 ACP。gtree 只支持两个:Claude Code 和 Codex。
+- **支持的 agent 更多。** Orca 能跑任何 CLI agent;T3 Code、Paseo、Herdr 列出 9 到 30 个，另外还支持 ACP。gtree 目前深度接入三个(Claude Code、Codex、Antigravity),通过接入框架继续增加。
 - **平台更多。** Orca、T3 Code、Paseo、Herdr 都支持 Windows 和 Linux。gtree 只支持 Apple 芯片的 macOS。
 - **远程机器。** 其余五个都能驱动别的机器上的 agent(SSH、远程服务器;Orca 还能用云 VM)。gtree 只在本机 Mac 上跑 agent。
 - **应用商店里的原生手机 App。** Orca、T3 Code、Paseo、Herdr 都有 iOS 和 Android App,Rex 有 iOS App。gtree 目前用手机网页,iOS App 还在测试。
